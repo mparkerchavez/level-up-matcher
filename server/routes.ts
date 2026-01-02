@@ -32,7 +32,7 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
 
     try {
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
         {
           method: 'POST',
           headers: {
@@ -51,11 +51,16 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
       );
 
       if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`Gemini API error: ${response.status} - ${errorText}`);
         throw new Error(`API request failed: ${response.status}`);
       }
 
       const data = await response.json();
+      console.log("Gemini API response:", JSON.stringify(data, null, 2));
+      
       const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      console.log("Extracted text:", textResponse);
       
       const jsonMatch = textResponse.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
@@ -66,6 +71,7 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
         });
       }
       
+      console.log("No JSON match found in response");
       return res.json({ interests: [], vibe: "Neutral" });
     } catch (error) {
       console.error("Error calling Gemini API:", error);
