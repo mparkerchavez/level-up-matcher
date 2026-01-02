@@ -51,10 +51,13 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
       );
 
       if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`Gemini API error: ${response.status} - ${errorText}`);
         throw new Error(`API request failed: ${response.status}`);
       }
 
       const data = await response.json();
+      console.log("Gemini response:", JSON.stringify(data, null, 2));
       const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
       
       const jsonMatch = textResponse.match(/\{[\s\S]*\}/);
