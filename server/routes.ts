@@ -4,18 +4,18 @@ import { storage } from "./storage";
 
 export async function registerRoutes(
   httpServer: Server,
-  app: Express
+  app: Express,
 ): Promise<Server> {
   // Gemini API endpoint for bio analysis
   app.post("/api/analyze-bio", async (req, res) => {
     const { bio } = req.body;
-    
-    if (!bio || typeof bio !== 'string') {
+
+    if (!bio || typeof bio !== "string") {
       return res.status(400).json({ error: "Bio text is required" });
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
-    
+
     if (!apiKey) {
       console.error("GEMINI_API_KEY not found in environment");
       return res.json({ interests: [], vibe: "Neutral" });
@@ -34,23 +34,25 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent?key=${apiKey}`,
         {
-          method: 'POST',
+          method: "POST",
           headers: {
-            'Content-Type': 'application/json',
+            "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            contents: [{
-              parts: [{ text: prompt }]
-            }],
+            contents: [
+              {
+                parts: [{ text: prompt }],
+              },
+            ],
             generationConfig: {
-              temperature: 0.7,
+              temperature: 0.3,
               maxOutputTokens: 512,
               thinkingConfig: {
-                thinkingLevel: "minimal"
-              }
-            }
-          })
-        }
+                thinkingLevel: "minimal",
+              },
+            },
+          }),
+        },
       );
 
       if (!response.ok) {
@@ -61,17 +63,18 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
 
       const data = await response.json();
       console.log("Gemini response:", JSON.stringify(data, null, 2));
-      const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      
+      const textResponse =
+        data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+
       const jsonMatch = textResponse.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
         const parsed = JSON.parse(jsonMatch[0]);
         return res.json({
           interests: Array.isArray(parsed.interests) ? parsed.interests : [],
-          vibe: typeof parsed.vibe === 'string' ? parsed.vibe : "Neutral"
+          vibe: typeof parsed.vibe === "string" ? parsed.vibe : "Neutral",
         });
       }
-      
+
       return res.json({ interests: [], vibe: "Neutral" });
     } catch (error) {
       console.error("Error calling Gemini API:", error);
