@@ -44,10 +44,10 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
             }],
             generationConfig: {
               temperature: 0.7,
-              maxOutputTokens: 256,
-              thinkingConfig: {
-                thinkingLevel: "low"
-              }
+              maxOutputTokens: 512
+            },
+            thinkingConfig: {
+              thinkingLevel: "minimal"
             }
           })
         }
