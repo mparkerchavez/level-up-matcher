@@ -27,6 +27,31 @@ const getZoneFromZip = (zip) => {
   return "Unknown";
 };
 
+const callGeminiAPI = async (userBio) => {
+  try {
+    const response = await fetch('/api/analyze-bio', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ bio: userBio })
+    });
+
+    if (!response.ok) {
+      throw new Error(`API request failed: ${response.status}`);
+    }
+
+    const data = await response.json();
+    return {
+      interests: Array.isArray(data.interests) ? data.interests : [],
+      vibe: typeof data.vibe === 'string' ? data.vibe : "Neutral"
+    };
+  } catch (error) {
+    console.error("Error calling Gemini API:", error);
+    return { interests: [], vibe: "Neutral" };
+  }
+};
+
 // 2. UPDATED MATCHING ALGORITHM (Hybrid Vetting)
 // Scores programs using Structured Data (Hard Filters) + AI Analysis (Soft Filters)
 const calculateMatchScore = (profile, program, aiAnalysis) => {
@@ -205,9 +230,9 @@ function LevelUpMatcher() {
   const [matches, setMatches] = useState([]);
   const [searchLogs, setSearchLogs] = useState([]);
 
-  // --- MOCK AI ENGINE ---
-  // Simulates sending the "Bio" + "Structured Data" to Gemini for interpretation
-  const runHybridSearch = () => {
+  // --- GEMINI AI ENGINE ---
+  // Sends the "Bio" to Gemini API for intelligent interpretation
+  const runHybridSearch = async () => {
     setStep('searching');
     setSearchLogs([
       "Sending profile to Gemini AI...",
@@ -216,42 +241,16 @@ function LevelUpMatcher() {
       "Generating robust search queries..."
     ]);
 
-    setTimeout(() => {
-      // MOCK RESPONSE FROM GEMINI API
-      // In production, this would be a JSON object returned by the LLM
-      let extractedData = {
-        interests: [],
-        vibe: "Neutral"
-      };
-
-      const bioLower = profile.bio.toLowerCase();
-      
-      // Simulating "Intelligent Extraction" based on the user's text input
-      if (bioLower.includes("game") || bioLower.includes("computer") || bioLower.includes("tech")) {
-        extractedData.interests.push("Gaming", "Coding", "Technology");
-        extractedData.vibe = "Independent, Tech-focused";
-      }
-      if (bioLower.includes("soccer") || bioLower.includes("football") || bioLower.includes("run")) {
-        extractedData.interests.push("Sports", "Soccer", "Football", "Track");
-        extractedData.vibe = "Active, Team-player";
-      }
-      if (bioLower.includes("art") || bioLower.includes("draw") || bioLower.includes("photo") || bioLower.includes("music")) {
-        extractedData.interests.push("Art", "Photography", "Creative", "Music", "Guitar");
-        extractedData.vibe = "Creative, Expressive";
-      }
-      if (bioLower.includes("medical") || bioLower.includes("doctor") || bioLower.includes("nurse")) {
-        extractedData.interests.push("Medical", "Career", "Health");
-        extractedData.vibe = "Academic, Service-oriented";
-      }
-      if (bioLower.includes("shy") || bioLower.includes("quiet") || bioLower.includes("alone")) {
-        extractedData.vibe += ", Quiet, Needs Small Group";
-      }
-
+    try {
+      const extractedData = await callGeminiAPI(profile.bio);
       setAiAnalysis(extractedData);
-      
-      // Pass this data to the Vetting Engine
       finishSearch(extractedData);
-    }, 2000);
+    } catch (error) {
+      console.error("Error in hybrid search:", error);
+      const fallbackData = { interests: [], vibe: "Neutral" };
+      setAiAnalysis(fallbackData);
+      finishSearch(fallbackData);
+    }
   };
 
   const finishSearch = (analysisData) => {
