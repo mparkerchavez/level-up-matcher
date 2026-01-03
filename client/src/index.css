@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* LIGHT MODE */
+/* LIGHT MODE - LA Youth Mentoring Nexus Brand Colors */
 :root {
   --button-outline: rgba(0,0,0, .10);
   --badge-outline: rgba(0,0,0, .05);
@@ -14,80 +14,80 @@
   --elevate-1: rgba(0,0,0, .03);
   --elevate-2: rgba(0,0,0, .08);
 
-  --background: red; /*replace with H S L */
+  --background: 0 0% 100%; /* #FFFFFF */
 
-  --foreground: red; /*replace with H S L */
+  --foreground: 0 0% 11%; /* #1C1C1C - Body text */
 
-  --border: red; /*replace with H S L */
+  --border: 205 20% 88%; /* Light blue-gray border */
 
-  --card: red; /*replace with H S L */
+  --card: 0 0% 100%; /* #FFFFFF */
 
-  --card-foreground: red; /*replace with H S L */
+  --card-foreground: 0 0% 11%; /* #1C1C1C */
 
-  --card-border: red; /*replace with H S L */
+  --card-border: 205 20% 88%; /* Light blue-gray border */
 
-  --sidebar: red; /*replace with H S L */
+  --sidebar: 205 79% 19%; /* #0A3757 - Dark navy */
 
-  --sidebar-foreground: red; /*replace with H S L */
+  --sidebar-foreground: 0 0% 100%; /* White text on dark sidebar */
 
-  --sidebar-border: red; /*replace with H S L */
+  --sidebar-border: 205 79% 15%; /* Slightly darker navy */
 
-  --sidebar-primary: red; /*replace with H S L */
+  --sidebar-primary: 198 85% 47%; /* #12A1DC - Secondary blue */
 
-  --sidebar-primary-foreground: red; /*replace with H S L */
+  --sidebar-primary-foreground: 0 0% 100%; /* White */
 
-  --sidebar-accent: red; /*replace with H S L */
+  --sidebar-accent: 205 60% 25%; /* Lighter navy for hover states */
 
-  --sidebar-accent-foreground: red; /*replace with H S L */
+  --sidebar-accent-foreground: 0 0% 100%; /* White */
 
-  --sidebar-ring: red; /*replace with H S L */
+  --sidebar-ring: 198 85% 47%; /* Secondary blue for focus */
 
-  --popover: red; /*replace with H S L */
+  --popover: 0 0% 100%; /* White */
 
-  --popover-foreground: red; /*replace with H S L */
+  --popover-foreground: 0 0% 11%; /* #1C1C1C */
 
-  --popover-border: red; /*replace with H S L */
+  --popover-border: 205 20% 88%; /* Light border */
 
-  --primary: red; /*replace with H S L */
+  --primary: 205 87% 34%; /* #0B64A4 - Primary blue */
 
-  --primary-foreground: red; /*replace with H S L */
+  --primary-foreground: 0 0% 100%; /* White text on primary */
 
-  --secondary: red; /*replace with H S L */
+  --secondary: 198 85% 47%; /* #12A1DC - Secondary blue */
 
-  --secondary-foreground: red; /*replace with H S L */
+  --secondary-foreground: 0 0% 100%; /* White text on secondary */
 
-  --muted: red; /*replace with H S L */
+  --muted: 205 20% 96%; /* Very light blue-gray */
 
-  --muted-foreground: red; /*replace with H S L */
+  --muted-foreground: 205 15% 45%; /* Medium gray with blue tint */
 
-  --accent: red; /*replace with H S L */
+  --accent: 199 74% 91%; /* #D7EEF9 - Light blue accent */
 
-  --accent-foreground: red; /*replace with H S L */
+  --accent-foreground: 205 79% 19%; /* #0A3757 - Dark navy */
 
-  --destructive: red; /*replace with H S L */
+  --destructive: 0 72% 51%; /* Red for errors */
 
-  --destructive-foreground: red; /*replace with H S L */
+  --destructive-foreground: 0 0% 100%; /* White */
 
-  --input: red; /*replace with H S L */
-  --ring: red; /*replace with H S L */
-  --chart-1: red; /*replace with H S L */
-  --chart-2: red; /*replace with H S L */
-  --chart-3: red; /*replace with H S L */
-  --chart-4: red; /*replace with H S L */
-  --chart-5: red; /*replace with H S L */
+  --input: 205 20% 88%; /* Light blue-gray border */
+  --ring: 205 87% 34%; /* Primary blue for focus rings */
+  --chart-1: 205 87% 34%; /* Primary blue */
+  --chart-2: 198 85% 47%; /* Secondary blue */
+  --chart-3: 199 74% 70%; /* Mid-tone accent */
+  --chart-4: 205 79% 19%; /* Dark navy */
+  --chart-5: 199 74% 91%; /* Light accent */
 
   --font-sans: 'Inter', sans-serif;
   --font-serif: Georgia, serif;
   --font-mono: Menlo, monospace;
   --radius: .5rem; /* 8px */
-  --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00); /*replace with H S L */
-  --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00); /*replace with H S L */
-  --shadow-sm: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 1px 2px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 1px 2px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-md: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 2px 4px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-lg: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 4px 6px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-xl: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 8px 10px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-2xl: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00);
+  --shadow-2xs: 0px 1px 2px 0px hsl(205 20% 50% / 0.05);
+  --shadow-xs: 0px 1px 3px 0px hsl(205 20% 50% / 0.08);
+  --shadow-sm: 0px 1px 2px 0px hsl(205 20% 50% / 0.05), 0px 1px 3px -1px hsl(205 20% 50% / 0.08);
+  --shadow: 0px 1px 3px 0px hsl(205 20% 50% / 0.08), 0px 2px 4px -1px hsl(205 20% 50% / 0.06);
+  --shadow-md: 0px 2px 4px 0px hsl(205 20% 50% / 0.08), 0px 4px 6px -1px hsl(205 20% 50% / 0.08);
+  --shadow-lg: 0px 4px 6px 0px hsl(205 20% 50% / 0.08), 0px 8px 12px -2px hsl(205 20% 50% / 0.1);
+  --shadow-xl: 0px 8px 12px 0px hsl(205 20% 50% / 0.08), 0px 16px 24px -4px hsl(205 20% 50% / 0.12);
+  --shadow-2xl: 0px 16px 32px 0px hsl(205 20% 50% / 0.15);
   --tracking-normal: 0em;
   --spacing: 0.25rem;
 
@@ -122,6 +122,7 @@
   --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
 }
 
+/* DARK MODE - LA Youth Mentoring Nexus Brand Colors */
 .dark {
   --button-outline: rgba(255,255,255, .10);
   --badge-outline: rgba(255,255,255, .05);
@@ -132,77 +133,77 @@
   --elevate-1: rgba(255,255,255, .04);
   --elevate-2: rgba(255,255,255, .09);
 
-  --background: red; /*replace with H S L */
+  --background: 205 79% 8%; /* Very dark navy */
 
-  --foreground: red; /*replace with H S L */
+  --foreground: 0 0% 95%; /* Near white text */
 
-  --border: red; /*replace with H S L */
+  --border: 205 30% 20%; /* Dark blue-gray border */
 
-  --card: red; /*replace with H S L */
+  --card: 205 60% 12%; /* Dark navy card */
 
-  --card-foreground: red; /*replace with H S L */
+  --card-foreground: 0 0% 95%; /* Near white */
 
-  --card-border: red; /*replace with H S L */
+  --card-border: 205 30% 20%; /* Dark blue-gray border */
 
-  --sidebar: red; /*replace with H S L */
+  --sidebar: 205 79% 6%; /* Darker navy sidebar */
 
-  --sidebar-foreground: red; /*replace with H S L */
+  --sidebar-foreground: 0 0% 95%; /* Near white */
 
-  --sidebar-border: red; /*replace with H S L */
+  --sidebar-border: 205 50% 15%; /* Dark border */
 
-  --sidebar-primary: red; /*replace with H S L */
+  --sidebar-primary: 198 85% 47%; /* #12A1DC - Secondary blue */
 
-  --sidebar-primary-foreground: red; /*replace with H S L */
+  --sidebar-primary-foreground: 0 0% 100%; /* White */
 
-  --sidebar-accent: red; /*replace with H S L */
+  --sidebar-accent: 205 60% 18%; /* Lighter navy for hover */
 
-  --sidebar-accent-foreground: red; /*replace with H S L */
+  --sidebar-accent-foreground: 0 0% 95%; /* Near white */
 
-  --sidebar-ring: red; /*replace with H S L */
+  --sidebar-ring: 198 85% 47%; /* Secondary blue */
 
-  --popover: red; /*replace with H S L */
+  --popover: 205 60% 12%; /* Dark navy */
 
-  --popover-foreground: red; /*replace with H S L */
+  --popover-foreground: 0 0% 95%; /* Near white */
 
-  --popover-border: red; /*replace with H S L */
+  --popover-border: 205 30% 20%; /* Dark border */
 
-  --primary: red; /*replace with H S L */
+  --primary: 198 85% 47%; /* #12A1DC - Brighter blue for dark mode visibility */
 
-  --primary-foreground: red; /*replace with H S L */
+  --primary-foreground: 0 0% 100%; /* White */
 
-  --secondary: red; /*replace with H S L */
+  --secondary: 198 85% 47%; /* #12A1DC - Secondary blue (same in dark mode for brand consistency) */
 
-  --secondary-foreground: red; /*replace with H S L */
+  --secondary-foreground: 0 0% 100%; /* White */
 
-  --muted: red; /*replace with H S L */
+  --muted: 205 40% 15%; /* Dark muted blue */
 
-  --muted-foreground: red; /*replace with H S L */
+  --muted-foreground: 205 20% 60%; /* Medium gray-blue */
 
-  --accent: red; /*replace with H S L */
+  --accent: 205 60% 18%; /* Dark accent */
 
-  --accent-foreground: red; /*replace with H S L */
+  --accent-foreground: 199 74% 91%; /* Light blue accent */
 
-  --destructive: red; /*replace with H S L */
+  --destructive: 0 62% 45%; /* Darker red for dark mode */
 
-  --destructive-foreground: red; /*replace with H S L */
+  --destructive-foreground: 0 0% 100%; /* White */
 
-  /* Used as the border around inputs. Dark mode: Should be a border that is light enough to have high contrast when rendered on a --card background. More contrast than standard --border */
-  --input: red; /*replace with H S L */
-  --ring: red; /*replace with H S L */
-  --chart-1: red; /*replace with H S L */
-  --chart-2: red; /*replace with H S L */
-  --chart-3: red; /*replace with H S L */
-  --chart-4: red; /*replace with H S L */
-  --chart-5: red; /*replace with H S L */
+  /* Used as the border around inputs. Dark mode: Should be a border that is light enough to have high contrast when rendered on a --card background */
+  --input: 205 30% 25%; /* Visible border on dark backgrounds */
+  --ring: 198 85% 47%; /* Secondary blue for focus */
+  --chart-1: 198 85% 47%; /* Secondary blue */
+  --chart-2: 205 87% 44%; /* Lighter primary */
+  --chart-3: 199 74% 70%; /* Mid-tone accent */
+  --chart-4: 199 74% 91%; /* Light accent */
+  --chart-5: 205 60% 30%; /* Dark mid-tone */
 
-  --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-sm: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 1px 2px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 1px 2px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-md: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 2px 4px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-lg: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 4px 6px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-xl: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 8px 10px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-2xl: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00);
+  --shadow-2xs: 0px 1px 2px 0px hsl(205 50% 5% / 0.3);
+  --shadow-xs: 0px 1px 3px 0px hsl(205 50% 5% / 0.4);
+  --shadow-sm: 0px 1px 2px 0px hsl(205 50% 5% / 0.3), 0px 1px 3px -1px hsl(205 50% 5% / 0.4);
+  --shadow: 0px 1px 3px 0px hsl(205 50% 5% / 0.4), 0px 2px 4px -1px hsl(205 50% 5% / 0.3);
+  --shadow-md: 0px 2px 4px 0px hsl(205 50% 5% / 0.4), 0px 4px 6px -1px hsl(205 50% 5% / 0.4);
+  --shadow-lg: 0px 4px 6px 0px hsl(205 50% 5% / 0.4), 0px 8px 12px -2px hsl(205 50% 5% / 0.5);
+  --shadow-xl: 0px 8px 12px 0px hsl(205 50% 5% / 0.4), 0px 16px 24px -4px hsl(205 50% 5% / 0.5);
+  --shadow-2xl: 0px 16px 32px 0px hsl(205 50% 5% / 0.6);
 
 }
 

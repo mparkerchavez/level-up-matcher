@@ -1,7 +1,25 @@
-# Level Up Matcher - Design Guidelines
+# LA Youth Mentoring Nexus - Design Guidelines
 
 ## Design Approach
-**Hybrid System**: Material Design foundation with Notion-inspired warmth and Airbnb's approachability. This combines structured information architecture with emotional resonance crucial for foster youth and social workers.
+**Professional & Trustworthy**: Clean, accessible design aligned with LA Youth Mentoring Nexus branding. Blue-focused color palette conveying trust, stability, and professionalism while remaining approachable for youth and social workers.
+
+## Brand Colors (LA Youth Mentoring Nexus)
+
+### Primary Palette
+| Color | Hex | HSL | Usage |
+|-------|-----|-----|-------|
+| **Primary Blue** | #0B64A4 | 205 87% 34% | Primary buttons, links, key actions |
+| **Secondary Blue** | #12A1DC | 198 85% 47% | Secondary actions, highlights, accents |
+| **Accent Blue** | #D7EEF9 | 199 74% 91% | Backgrounds, subtle highlights, badges |
+| **Navy (Headers)** | #0A3757 | 205 79% 19% | Text headers, sidebar backgrounds |
+| **Body Text** | #1C1C1C | 0 0% 11% | Primary body text |
+| **Background** | #FFFFFF | 0 0% 100% | Page and card backgrounds |
+
+### Dark Mode Palette
+- Background: Very dark navy (205 79% 8%)
+- Cards: Dark navy (205 60% 12%)
+- Primary: Secondary Blue for better visibility
+- Text: Near-white (0 0% 95%)
 
 ## Typography System
 - **Primary Font**: Inter (Google Fonts) - exceptional readability for forms and data
