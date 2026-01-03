@@ -66,7 +66,7 @@ Respond ONLY with a valid JSON array of 5 search query strings, no additional te
 
   try {
     const geminiResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -74,7 +74,10 @@ Respond ONLY with a valid JSON array of 5 search query strings, no additional te
           contents: [{ parts: [{ text: queryGenerationPrompt }] }],
           generationConfig: {
             temperature: 0.4,
-            maxOutputTokens: 512
+            maxOutputTokens: 1024,
+            thinkingConfig: {
+              thinkingLevel: "minimal"
+            }
           }
         })
       }
@@ -87,7 +90,10 @@ Respond ONLY with a valid JSON array of 5 search query strings, no additional te
     }
 
     const geminiData = await geminiResponse.json();
-    const textResponse = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    let textResponse = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    
+    // Remove markdown code blocks if present
+    textResponse = textResponse.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
     
     // Parse the JSON array of queries
     const jsonMatch = textResponse.match(/\[[\s\S]*\]/);
@@ -96,7 +102,13 @@ Respond ONLY with a valid JSON array of 5 search query strings, no additional te
       throw new Error("Failed to parse search queries");
     }
 
-    const queries: string[] = JSON.parse(jsonMatch[0]);
+    let queries: string[];
+    try {
+      queries = JSON.parse(jsonMatch[0]);
+    } catch (parseError) {
+      console.error("JSON parse error for queries:", parseError, "Raw:", jsonMatch[0]);
+      throw new Error("Failed to parse search queries JSON");
+    }
     console.log("Generated search queries:", queries);
 
     // Step 2: Loop through queries and call Google Custom Search
@@ -205,7 +217,7 @@ Example format:
 
   try {
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -213,7 +225,10 @@ Example format:
           contents: [{ parts: [{ text: vettingPrompt }] }],
           generationConfig: {
             temperature: 0.2,
-            maxOutputTokens: 4096
+            maxOutputTokens: 4096,
+            thinkingConfig: {
+              thinkingLevel: "minimal"
+            }
           }
         })
       }
@@ -226,11 +241,14 @@ Example format:
     }
 
     const data = await response.json();
-    const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    let vettingTextResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    
+    // Remove markdown code blocks if present
+    vettingTextResponse = vettingTextResponse.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
 
-    const jsonMatch = textResponse.match(/\[[\s\S]*\]/);
+    const jsonMatch = vettingTextResponse.match(/\[[\s\S]*\]/);
     if (!jsonMatch) {
-      console.error("Could not parse Gemini vetting response:", textResponse);
+      console.error("Could not parse Gemini vetting response:", vettingTextResponse);
       return [];
     }
 

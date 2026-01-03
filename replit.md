@@ -44,7 +44,16 @@ Preferred communication style: Simple, everyday language.
 ## External Dependencies
 
 ### AI Services
-- **Google Gemini API**: Used for natural language processing to analyze user bios and extract interests/personality traits. Requires `GEMINI_API_KEY` environment variable.
+- **Google Gemini API**: Uses `gemini-3-flash-preview` model via v1alpha API for:
+  - Bio analysis (extracting interests/personality traits)
+  - Search query generation (5 tailored queries per match request)
+  - Result vetting (filtering for Free, Non-profit, Local programs)
+- Requires `GEMINI_API_KEY` environment variable.
+
+### Search Services
+- **Google Custom Search API**: Used to search for youth programs based on Gemini-generated queries.
+- Requires `GOOGLE_CUSTOM_SEARCH_API_KEY` and `GOOGLE_CUSTOM_SEARCH_CX` environment variables.
+- The Custom Search Engine must be configured to "Search the entire web" for results.
 
 ### Database
 - **PostgreSQL**: Configured via `DATABASE_URL` environment variable. Drizzle ORM handles schema management and queries.
