@@ -82,6 +82,73 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
     }
   });
 
+  // Agent matching endpoint - matches youth profile to programs
+  app.post("/api/match", async (req, res) => {
+    const { age, zip, bio } = req.body;
+
+    if (!age || !zip || !bio) {
+      return res.status(400).json({ 
+        error: "Youth profile requires age, zip, and bio fields" 
+      });
+    }
+
+    // Mock function returning hardcoded Gold Standard data for testing
+    const getGoldStandardMatches = (youthProfile: { age: number; zip: string; bio: string }) => {
+      return {
+        youthProfile,
+        matches: [
+          {
+            id: "gs-001",
+            programName: "Youth Leadership Academy",
+            organization: "Foster Youth Foundation",
+            category: "Leadership & Development",
+            description: "A comprehensive leadership program designed specifically for foster youth ages 14-21. Includes mentorship, skill-building workshops, and college prep support.",
+            eligibility: "Foster youth ages 14-21",
+            location: "Los Angeles, CA",
+            contact: "info@fosteryouthfoundation.org",
+            matchScore: 95,
+            matchReasons: ["Age appropriate", "Location match", "Interest alignment"]
+          },
+          {
+            id: "gs-002",
+            programName: "Creative Arts Initiative",
+            organization: "Arts for All",
+            category: "Arts & Culture",
+            description: "Free art classes and creative expression workshops for underserved youth. Includes visual arts, music, and digital media.",
+            eligibility: "Youth ages 12-18 from foster care or low-income backgrounds",
+            location: "Various locations",
+            contact: "programs@artsforall.org",
+            matchScore: 88,
+            matchReasons: ["Creative interests detected", "Age appropriate"]
+          },
+          {
+            id: "gs-003",
+            programName: "Tech Futures Program",
+            organization: "Code for Youth",
+            category: "Technology & STEM",
+            description: "Learn coding, web development, and digital skills. Includes internship placement and job readiness training.",
+            eligibility: "Foster youth ages 16-24",
+            location: "Online + In-person (Multiple cities)",
+            contact: "apply@codeforyouth.org",
+            matchScore: 82,
+            matchReasons: ["Technology interest", "Career preparation"]
+          }
+        ],
+        timestamp: new Date().toISOString(),
+        status: "success"
+      };
+    };
+
+    try {
+      const result = getGoldStandardMatches({ age, zip, bio });
+      console.log(`Match request for youth age ${age} in ${zip}`);
+      return res.json(result);
+    } catch (error) {
+      console.error("Error in match endpoint:", error);
+      return res.status(500).json({ error: "Failed to process match request" });
+    }
+  });
+
   // Google Custom Search API endpoint for finding programs
   app.post("/api/search-programs", async (req, res) => {
     const { query, interests, location } = req.body;
