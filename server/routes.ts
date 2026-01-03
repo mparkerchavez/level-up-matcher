@@ -2,6 +2,255 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 
+interface SearchResult {
+  title: string;
+  link: string;
+  snippet: string;
+}
+
+interface VettedProgram {
+  id: string;
+  programName: string;
+  organization: string;
+  category: string;
+  description: string;
+  eligibility: string;
+  location: string;
+  link: string;
+  matchScore: number;
+  matchReasons: string[];
+}
+
+// Helper to add delay between API calls
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Phase 1: Generate search queries and search Google
+async function performAgentSearch(
+  age: number,
+  zip: string,
+  bio: string
+): Promise<SearchResult[]> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  const googleApiKey = process.env.GOOGLE_CUSTOM_SEARCH_API_KEY;
+  const cx = process.env.GOOGLE_CUSTOM_SEARCH_CX;
+
+  if (!apiKey) {
+    console.error("GEMINI_API_KEY not found");
+    throw new Error("Gemini API not configured");
+  }
+
+  if (!googleApiKey || !cx) {
+    console.error("Google Custom Search credentials not found");
+    throw new Error("Google Custom Search not configured");
+  }
+
+  // Step 1: Ask Gemini to generate 5 specific search queries
+  const queryGenerationPrompt = `You are helping find free programs for foster youth.
+
+Youth Profile:
+- Age: ${age}
+- ZIP Code: ${zip}
+- Bio: "${bio}"
+
+Generate exactly 5 specific Google search queries to find free programs, resources, or services for this foster youth. Focus on:
+1. Their specific interests mentioned in the bio
+2. Their age-appropriate programs
+3. Their location (ZIP: ${zip})
+4. Free and non-profit resources
+5. Foster youth specific programs
+
+Respond ONLY with a valid JSON array of 5 search query strings, no additional text:
+["query 1", "query 2", "query 3", "query 4", "query 5"]`;
+
+  try {
+    const geminiResponse = await fetch(
+      `https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: queryGenerationPrompt }] }],
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 512,
+            thinkingConfig: { thinkingLevel: "minimal" }
+          }
+        })
+      }
+    );
+
+    if (!geminiResponse.ok) {
+      const errorText = await geminiResponse.text();
+      console.error(`Gemini query generation error: ${geminiResponse.status} - ${errorText}`);
+      throw new Error("Failed to generate search queries");
+    }
+
+    const geminiData = await geminiResponse.json();
+    const textResponse = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    
+    // Parse the JSON array of queries
+    const jsonMatch = textResponse.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) {
+      console.error("Could not parse Gemini query response:", textResponse);
+      throw new Error("Failed to parse search queries");
+    }
+
+    const queries: string[] = JSON.parse(jsonMatch[0]);
+    console.log("Generated search queries:", queries);
+
+    // Step 2: Loop through queries and call Google Custom Search
+    const allResults: SearchResult[] = [];
+
+    for (let i = 0; i < queries.length; i++) {
+      const query = queries[i];
+      
+      // Add delay between requests (except for the first one)
+      if (i > 0) {
+        await delay(500);
+      }
+
+      const searchUrl = new URL("https://www.googleapis.com/customsearch/v1");
+      searchUrl.searchParams.set("key", googleApiKey);
+      searchUrl.searchParams.set("cx", cx);
+      searchUrl.searchParams.set("q", query);
+      searchUrl.searchParams.set("num", "5");
+
+      console.log(`Searching (${i + 1}/5): ${query}`);
+
+      try {
+        const searchResponse = await fetch(searchUrl.toString());
+
+        if (!searchResponse.ok) {
+          console.error(`Google search error for query "${query}": ${searchResponse.status}`);
+          continue;
+        }
+
+        const searchData = await searchResponse.json();
+        const items = searchData.items || [];
+
+        for (const item of items) {
+          allResults.push({
+            title: item.title || "Unknown",
+            link: item.link || "",
+            snippet: item.snippet || ""
+          });
+        }
+      } catch (searchError) {
+        console.error(`Error searching for "${query}":`, searchError);
+      }
+    }
+
+    console.log(`Total search results collected: ${allResults.length}`);
+    return allResults;
+
+  } catch (error) {
+    console.error("Error in performAgentSearch:", error);
+    throw error;
+  }
+}
+
+// Phase 2: Vet results with Gemini for Free, Non-profit, and Local programs
+async function vetResultsWithGemini(
+  results: SearchResult[],
+  age: number,
+  zip: string
+): Promise<VettedProgram[]> {
+  const apiKey = process.env.GEMINI_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("Gemini API not configured");
+  }
+
+  if (results.length === 0) {
+    return [];
+  }
+
+  const resultsText = results
+    .map((r, i) => `${i + 1}. Title: ${r.title}\n   Link: ${r.link}\n   Description: ${r.snippet}`)
+    .join("\n\n");
+
+  const vettingPrompt = `You are a program matcher for foster youth. Review these search results and filter for programs that meet ALL of these criteria:
+
+1. FREE - The program must be free or no-cost to participants
+2. NON-PROFIT - Run by non-profit organizations, government agencies, or charitable foundations
+3. LOCAL or ACCESSIBLE - Either local to ZIP code ${zip}, available online/remotely, or available nationwide
+
+Youth Profile:
+- Age: ${age}
+- Location: ZIP ${zip}
+
+Search Results to Review:
+${resultsText}
+
+From these results, identify legitimate programs that meet the criteria. For each qualifying program, extract:
+- programName: The name of the program
+- organization: The organization running it
+- category: One of (Education, Arts, Sports, Technology, Leadership, Mental Health, Career, Housing, General Support)
+- description: Brief description of what the program offers
+- eligibility: Who can apply
+- location: Where it's available
+- link: The URL
+- matchScore: 1-100 based on how well it fits the youth's profile
+- matchReasons: Array of reasons why this is a good match
+
+Respond ONLY with a valid JSON array of program objects. If no programs qualify, respond with an empty array [].
+Example format:
+[{"programName": "Example Program", "organization": "Example Org", "category": "Education", "description": "Description here", "eligibility": "Ages 14-21", "location": "Los Angeles, CA", "link": "https://example.com", "matchScore": 85, "matchReasons": ["Age appropriate", "Location match"]}]`;
+
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: vettingPrompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 4096,
+            thinkingConfig: { thinkingLevel: "minimal" }
+          }
+        })
+      }
+    );
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error(`Gemini vetting error: ${response.status} - ${errorText}`);
+      throw new Error("Failed to vet results");
+    }
+
+    const data = await response.json();
+    const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+
+    const jsonMatch = textResponse.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) {
+      console.error("Could not parse Gemini vetting response:", textResponse);
+      return [];
+    }
+
+    const vettedPrograms: VettedProgram[] = JSON.parse(jsonMatch[0]);
+    
+    // Add IDs to each program
+    const programsWithIds = vettedPrograms.map((program, index) => ({
+      ...program,
+      id: `vetted-${Date.now()}-${index}`
+    }));
+
+    // Sort by match score descending
+    programsWithIds.sort((a, b) => b.matchScore - a.matchScore);
+
+    console.log(`Vetted programs: ${programsWithIds.length} qualified`);
+    return programsWithIds;
+
+  } catch (error) {
+    console.error("Error in vetResultsWithGemini:", error);
+    throw error;
+  }
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express,
@@ -92,60 +341,31 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
       });
     }
 
-    // Mock function returning hardcoded Gold Standard data for testing
-    const getGoldStandardMatches = (youthProfile: { age: number; zip: string; bio: string }) => {
-      return {
-        youthProfile,
-        matches: [
-          {
-            id: "gs-001",
-            programName: "Youth Leadership Academy",
-            organization: "Foster Youth Foundation",
-            category: "Leadership & Development",
-            description: "A comprehensive leadership program designed specifically for foster youth ages 14-21. Includes mentorship, skill-building workshops, and college prep support.",
-            eligibility: "Foster youth ages 14-21",
-            location: "Los Angeles, CA",
-            contact: "info@fosteryouthfoundation.org",
-            matchScore: 95,
-            matchReasons: ["Age appropriate", "Location match", "Interest alignment"]
-          },
-          {
-            id: "gs-002",
-            programName: "Creative Arts Initiative",
-            organization: "Arts for All",
-            category: "Arts & Culture",
-            description: "Free art classes and creative expression workshops for underserved youth. Includes visual arts, music, and digital media.",
-            eligibility: "Youth ages 12-18 from foster care or low-income backgrounds",
-            location: "Various locations",
-            contact: "programs@artsforall.org",
-            matchScore: 88,
-            matchReasons: ["Creative interests detected", "Age appropriate"]
-          },
-          {
-            id: "gs-003",
-            programName: "Tech Futures Program",
-            organization: "Code for Youth",
-            category: "Technology & STEM",
-            description: "Learn coding, web development, and digital skills. Includes internship placement and job readiness training.",
-            eligibility: "Foster youth ages 16-24",
-            location: "Online + In-person (Multiple cities)",
-            contact: "apply@codeforyouth.org",
-            matchScore: 82,
-            matchReasons: ["Technology interest", "Career preparation"]
-          }
-        ],
+    try {
+      console.log(`Match request for youth age ${age} in ${zip}`);
+      console.log("Starting agent search workflow...");
+
+      // Phase 1: Search - Generate queries and search Google
+      const searchResults = await performAgentSearch(age, zip, bio);
+      console.log(`Search phase complete: ${searchResults.length} results found`);
+
+      // Phase 2: Vet - Filter results with Gemini
+      const vettedMatches = await vetResultsWithGemini(searchResults, age, zip);
+      console.log(`Vetting phase complete: ${vettedMatches.length} programs qualified`);
+
+      return res.json({
+        youthProfile: { age, zip, bio },
+        matches: vettedMatches,
+        searchResultsCount: searchResults.length,
         timestamp: new Date().toISOString(),
         status: "success"
-      };
-    };
-
-    try {
-      const result = getGoldStandardMatches({ age, zip, bio });
-      console.log(`Match request for youth age ${age} in ${zip}`);
-      return res.json(result);
+      });
     } catch (error) {
       console.error("Error in match endpoint:", error);
-      return res.status(500).json({ error: "Failed to process match request" });
+      return res.status(500).json({ 
+        error: "Failed to process match request",
+        details: error instanceof Error ? error.message : "Unknown error"
+      });
     }
   });
 
