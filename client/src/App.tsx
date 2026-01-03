@@ -211,7 +211,7 @@ const WebResultCard = ({ result }) => {
   );
 };
 
-const ResultsCard = ({ program, reasons, tier }) => {
+const ResultsCard = ({ program, tier }) => {
   const tierColors = {
     1: "border-l-4 border-emerald-500 bg-emerald-50/50",
     2: "border-l-4 border-blue-500 bg-blue-50/50",
@@ -224,25 +224,44 @@ const ResultsCard = ({ program, reasons, tier }) => {
     3: "bg-slate-100 text-slate-800"
   };
 
+  // Support both old local database format and new backend format
+  const name = program.programName || program.name;
+  const location = program.location || program.zone;
+  const score = program.matchScore || program.score || 0;
+  const reasons = program.matchReasons || program.reasons || [];
+  const organization = program.organization || '';
+  const eligibility = program.eligibility || '';
+
   return (
-    <div className={`p-4 rounded-lg shadow-sm border border-slate-100 mb-4 hover:shadow-md transition-shadow ${tierColors[tier]}`}>
-      <div className="flex justify-between items-start">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
+    <div 
+      className={`p-4 rounded-lg shadow-sm border border-slate-100 mb-4 hover:shadow-md transition-shadow ${tierColors[tier]}`}
+      data-testid={`card-program-${program.id}`}
+    >
+      <div className="flex justify-between items-start gap-2">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
             <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${badgeColor[tier]}`}>
               {tier === 1 ? "PERFECT MATCH" : tier === 2 ? "GREAT OPTION" : "COMMUNITY"}
             </span>
             <span className="text-xs text-slate-500 flex items-center gap-1">
-              <MapPin size={12} /> {program.zone}
+              <MapPin size={12} /> {location}
             </span>
+            {score > 0 && (
+              <span className="text-xs text-slate-400">
+                Score: {score}
+              </span>
+            )}
           </div>
-          <h3 className="text-lg font-bold text-slate-900">{program.name}</h3>
+          <h3 className="text-lg font-bold text-slate-900">{name}</h3>
+          {organization && (
+            <p className="text-xs text-slate-500 font-medium">{organization}</p>
+          )}
           <p className="text-sm text-slate-600 mt-1">{program.description}</p>
         </div>
-        {program.isFree && (
-          <div className="flex flex-col items-end">
+        {(program.isFree || reasons.some(r => r.toLowerCase().includes('free'))) && (
+          <div className="flex flex-col items-end shrink-0">
              <span className="text-xs font-semibold text-emerald-600 bg-white border border-emerald-200 px-2 py-1 rounded-full flex items-center gap-1">
-               <Sparkles size={12} /> Free Program
+               <Sparkles size={12} /> Free
              </span>
           </div>
         )}
@@ -256,15 +275,18 @@ const ResultsCard = ({ program, reasons, tier }) => {
         ))}
       </div>
 
-      <div className="mt-4 pt-3 border-t border-slate-200 flex justify-between items-center">
+      <div className="mt-4 pt-3 border-t border-slate-200 flex justify-between items-center gap-2 flex-wrap">
         <div className="text-xs text-slate-500">
-          Ages: {program.ages[0]}-{program.ages[1]} • Category: {program.category}
+          {eligibility && <span>Eligibility: {eligibility}</span>}
+          {program.ages && <span> • Ages: {program.ages[0]}-{program.ages[1]}</span>}
+          {program.category && <span> • {program.category}</span>}
         </div>
         <a 
           href={program.link} 
           target="_blank" 
           rel="noopener noreferrer"
           className="text-sm font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1"
+          data-testid={`link-program-${program.id}`}
         >
           View Program <ArrowRight size={14} />
         </a>
@@ -613,38 +635,38 @@ function LevelUpMatcher() {
                 </div>
               ) : (
                 <>
-                  {/* Tier 1 Matches */}
-                  {matches.some(m => m.score >= 70) && (
+                  {/* Tier 1 Matches - score >= 70 */}
+                  {matches.some(m => (m.matchScore || m.score || 0) >= 70) && (
                     <div className="mb-6">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
                         <Star size={12} className="text-emerald-500" /> Best Bets (Free + Local + AI Match)
                       </h3>
-                      {matches.filter(m => m.score >= 70).map(prog => (
-                        <ResultsCard key={prog.id} program={prog} reasons={prog.reasons} tier={1} />
+                      {matches.filter(m => (m.matchScore || m.score || 0) >= 70).map(prog => (
+                        <ResultsCard key={prog.id} program={prog} tier={1} />
                       ))}
                     </div>
                   )}
 
-                  {/* Tier 2 Matches */}
-                  {matches.some(m => m.score >= 40 && m.score < 70) && (
+                  {/* Tier 2 Matches - score 40-69 */}
+                  {matches.some(m => (m.matchScore || m.score || 0) >= 40 && (m.matchScore || m.score || 0) < 70) && (
                     <div className="mb-6">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
                         <Heart size={12} className="text-blue-500" /> Strong Connections
                       </h3>
-                      {matches.filter(m => m.score >= 40 && m.score < 70).map(prog => (
-                        <ResultsCard key={prog.id} program={prog} reasons={prog.reasons} tier={2} />
+                      {matches.filter(m => (m.matchScore || m.score || 0) >= 40 && (m.matchScore || m.score || 0) < 70).map(prog => (
+                        <ResultsCard key={prog.id} program={prog} tier={2} />
                       ))}
                     </div>
                   )}
 
-                  {/* Tier 3 Matches */}
-                  {matches.some(m => m.score < 40) && (
+                  {/* Tier 3 Matches - score < 40 */}
+                  {matches.some(m => (m.matchScore || m.score || 0) < 40) && (
                     <div className="mb-6">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">
                         Community Options
                       </h3>
-                      {matches.filter(m => m.score < 40).map(prog => (
-                        <ResultsCard key={prog.id} program={prog} reasons={prog.reasons} tier={3} />
+                      {matches.filter(m => (m.matchScore || m.score || 0) < 40).map(prog => (
+                        <ResultsCard key={prog.id} program={prog} tier={3} />
                       ))}
                     </div>
                   )}
