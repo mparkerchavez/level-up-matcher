@@ -167,6 +167,65 @@ Respond ONLY with a valid JSON array of 5 search query strings, no additional te
   }
 }
 
+// Helper function to analyze bio for interests and personality
+async function analyzeBioForProfile(bio: string): Promise<{ interests: string[]; vibe: string }> {
+  const apiKey = process.env.GEMINI_API_KEY;
+
+  if (!apiKey) {
+    console.log("GEMINI_API_KEY not found, using default analysis");
+    return { interests: [], vibe: "Neutral" };
+  }
+
+  const prompt = `Analyze the following bio of a youth and extract two things:
+1. "interests" - an array of keywords representing their hobbies, activities, and interests (e.g., ["Gaming", "Art", "Sports"])
+2. "vibe" - a short string describing their personality traits (e.g., "Shy, creative, independent" or "Active, team-player, energetic")
+
+Bio: "${bio}"
+
+Respond ONLY with a valid JSON object in this exact format, no additional text:
+{"interests": ["interest1", "interest2"], "vibe": "personality description"}`;
+
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.3,
+            maxOutputTokens: 512,
+            thinkingConfig: { thinkingLevel: "minimal" }
+          }
+        })
+      }
+    );
+
+    if (!response.ok) {
+      console.error(`Gemini bio analysis error: ${response.status}`);
+      return { interests: [], vibe: "Neutral" };
+    }
+
+    const data = await response.json();
+    const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    
+    const jsonMatch = textResponse.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      return {
+        interests: Array.isArray(parsed.interests) ? parsed.interests : [],
+        vibe: typeof parsed.vibe === "string" ? parsed.vibe : "Neutral"
+      };
+    }
+    
+    return { interests: [], vibe: "Neutral" };
+  } catch (error) {
+    console.error("Error analyzing bio:", error);
+    return { interests: [], vibe: "Neutral" };
+  }
+}
+
 // Phase 2: Vet results with Gemini for Free, Non-profit, and Local programs
 async function vetResultsWithGemini(
   results: SearchResult[],
@@ -366,8 +425,12 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
       console.log(`Match request for youth age ${age} in ${zip}`);
       console.log("Starting agent search workflow...");
 
-      // Phase 1: Search - Generate queries and search Google
-      const searchResults = await performAgentSearch(age, zip, bio);
+      // Phase 0: Analyze bio for interests and personality (run in parallel with search)
+      const [aiAnalysis, searchResults] = await Promise.all([
+        analyzeBioForProfile(bio),
+        performAgentSearch(age, zip, bio)
+      ]);
+      console.log(`AI Analysis complete:`, aiAnalysis);
       console.log(`Search phase complete: ${searchResults.length} results found`);
 
       // Phase 2: Vet - Filter results with Gemini
@@ -376,6 +439,7 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
 
       return res.json({
         youthProfile: { age, zip, bio },
+        aiAnalysis,
         matches: vettedMatches,
         searchResultsCount: searchResults.length,
         timestamp: new Date().toISOString(),
