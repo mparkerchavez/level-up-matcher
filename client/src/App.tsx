@@ -448,18 +448,18 @@ function LevelUpMatcher() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-900 p-4 md:p-8">
-      <div className="max-w-2xl mx-auto bg-white shadow-xl rounded-xl overflow-hidden border border-slate-200">
+    <div className="min-h-screen bg-muted font-sans text-foreground p-4 md:p-8">
+      <div className="max-w-2xl mx-auto bg-card shadow-xl rounded-xl overflow-hidden border border-border">
         
         {/* Header */}
-        <div className="bg-indigo-600 p-6 text-white">
+        <div className="bg-primary p-6 text-primary-foreground">
           <div className="flex items-center gap-3 mb-2">
             <div className="p-2 bg-white/20 rounded-lg">
               <Sparkles className="text-yellow-300" size={24} />
             </div>
             <h1 className="text-2xl font-bold">Level Up Matcher</h1>
           </div>
-          <p className="text-indigo-100">
+          <p className="text-primary-foreground/80">
             Find vetted, free, non-profit programs for youth in foster care.
           </p>
         </div>
@@ -474,7 +474,7 @@ function LevelUpMatcher() {
                 <label className="block text-sm font-medium text-slate-700 mb-1">Age</label>
                 <input 
                   type="number" 
-                  className="w-full p-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-indigo-500"
+                  className="w-full p-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-primary"
                   placeholder="e.g. 14"
                   value={profile.age}
                   onChange={e => setProfile({...profile, age: e.target.value})}
@@ -484,7 +484,7 @@ function LevelUpMatcher() {
                 <label className="block text-sm font-medium text-slate-700 mb-1">Zip Code</label>
                 <input 
                   type="text" 
-                  className="w-full p-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-indigo-500"
+                  className="w-full p-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-primary"
                   placeholder="e.g. 93534"
                   value={profile.zip}
                   onChange={e => setProfile({...profile, zip: e.target.value})}
@@ -529,12 +529,12 @@ function LevelUpMatcher() {
                 <label className="block text-sm font-medium text-slate-700">
                   Tell us about the youth...
                 </label>
-                <span className="text-xs font-semibold text-purple-600 bg-purple-50 px-2 py-0.5 rounded border border-purple-100 flex items-center gap-1">
+                <span className="text-xs font-semibold text-secondary bg-accent px-2 py-0.5 rounded border border-secondary/20 flex items-center gap-1">
                   <BrainCircuit size={10} /> AI Powered
                 </span>
               </div>
               <textarea 
-                className="w-full p-3 border border-slate-300 rounded-md focus:ring-2 focus:ring-indigo-500 h-32 text-sm"
+                className="w-full p-3 border border-slate-300 rounded-md focus:ring-2 focus:ring-primary h-32 text-sm"
                 placeholder="Describe their interests, hobbies, and personality. (e.g. 'He loves video games but is shy in big groups' or 'She wants to learn hair styling and is very energetic.')"
                 value={profile.bio}
                 onChange={e => setProfile({...profile, bio: e.target.value})}
@@ -548,7 +548,7 @@ function LevelUpMatcher() {
               <button 
                 onClick={runHybridSearch}
                 disabled={!profile.age || !profile.zip || !profile.bio}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-lg flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
+                className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-3 rounded-lg flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
               >
                 <Sparkles size={18} /> Analyze & Find Matches
               </button>
@@ -560,9 +560,9 @@ function LevelUpMatcher() {
         {step === 'searching' && (
           <div className="p-8 flex flex-col items-center justify-center min-h-[400px]">
             <div className="relative mb-8">
-              <div className="w-16 h-16 border-4 border-indigo-100 border-t-indigo-600 rounded-full animate-spin"></div>
+              <div className="w-16 h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
               <div className="absolute inset-0 flex items-center justify-center">
-                <BrainCircuit className="text-indigo-600 animate-pulse" size={24} />
+                <BrainCircuit className="text-primary animate-pulse" size={24} />
               </div>
             </div>
             <div className="w-full max-w-sm space-y-3">
@@ -593,7 +593,7 @@ function LevelUpMatcher() {
                   </button>
                   <button 
                     onClick={downloadCSV}
-                    className="px-3 py-1.5 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700 flex items-center gap-1"
+                    className="px-3 py-1.5 text-sm font-medium text-primary-foreground bg-primary rounded-md hover:bg-primary/90 flex items-center gap-1"
                   >
                     <Download size={14} /> Export
                   </button>
@@ -602,15 +602,15 @@ function LevelUpMatcher() {
               
               {/* AI Analysis Summary Block */}
               {aiAnalysis && (
-                <div className="bg-purple-50 border border-purple-100 rounded-lg p-3 text-sm">
-                  <div className="flex items-center gap-2 mb-2 text-purple-800 font-semibold">
+                <div className="bg-accent border border-secondary/20 rounded-lg p-3 text-sm">
+                  <div className="flex items-center gap-2 mb-2 text-primary font-semibold">
                     <BrainCircuit size={14} /> AI Analysis Summary
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <span className="text-xs text-slate-500 uppercase tracking-wide font-bold self-center">Identified Interests:</span>
                     {aiAnalysis.interests.length > 0 ? (
                       aiAnalysis.interests.map((int, i) => (
-                        <span key={i} className="bg-white px-2 py-0.5 rounded text-purple-700 border border-purple-100 text-xs">{int}</span>
+                        <span key={i} className="bg-white px-2 py-0.5 rounded text-primary border border-primary/20 text-xs">{int}</span>
                       ))
                     ) : (
                       <span className="text-xs text-slate-400 italic">None detected (showing general)</span>
@@ -618,7 +618,7 @@ function LevelUpMatcher() {
                   </div>
                   <div className="flex flex-wrap gap-2 mt-2">
                     <span className="text-xs text-slate-500 uppercase tracking-wide font-bold self-center">Personality Vibe:</span>
-                    <span className="bg-white px-2 py-0.5 rounded text-purple-700 border border-purple-100 text-xs">{aiAnalysis.vibe}</span>
+                    <span className="bg-white px-2 py-0.5 rounded text-primary border border-primary/20 text-xs">{aiAnalysis.vibe}</span>
                   </div>
                 </div>
               )}
