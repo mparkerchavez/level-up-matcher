@@ -52,6 +52,28 @@ const callGeminiAPI = async (userBio) => {
   }
 };
 
+const callSearchAPI = async (query, interests, location) => {
+  try {
+    const response = await fetch('/api/search-programs', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ query, interests, location })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Search API request failed: ${response.status}`);
+    }
+
+    const data = await response.json();
+    return data.results || [];
+  } catch (error) {
+    console.error("Error calling Search API:", error);
+    return [];
+  }
+};
+
 // 2. UPDATED MATCHING ALGORITHM (Hybrid Vetting)
 // Scores programs using Structured Data (Hard Filters) + AI Analysis (Soft Filters)
 const calculateMatchScore = (profile, program, aiAnalysis) => {
@@ -155,6 +177,40 @@ const calculateMatchScore = (profile, program, aiAnalysis) => {
 
 // --- COMPONENTS ---
 
+const WebResultCard = ({ result }) => {
+  return (
+    <div className="p-4 rounded-lg shadow-sm border border-slate-100 mb-4 hover:shadow-md transition-shadow bg-white dark:bg-slate-800">
+      <div className="flex justify-between items-start gap-4">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
+            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200">
+              WEB RESULT
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              {result.displayLink}
+            </span>
+          </div>
+          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 line-clamp-2">{result.title}</h3>
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 line-clamp-3">{result.description}</p>
+        </div>
+        <Search size={20} className="text-amber-500 shrink-0" />
+      </div>
+
+      <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-600 flex justify-end">
+        <a 
+          href={result.link} 
+          target="_blank" 
+          rel="noopener noreferrer"
+          className="text-sm font-semibold text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 flex items-center gap-1"
+          data-testid={`link-web-result-${result.id}`}
+        >
+          Visit Website <ArrowRight size={14} />
+        </a>
+      </div>
+    </div>
+  );
+};
+
 const ResultsCard = ({ program, reasons, tier }) => {
   const tierColors = {
     1: "border-l-4 border-emerald-500 bg-emerald-50/50",
@@ -228,6 +284,7 @@ function LevelUpMatcher() {
   });
   const [aiAnalysis, setAiAnalysis] = useState(null); 
   const [matches, setMatches] = useState([]);
+  const [webResults, setWebResults] = useState([]);
   const [searchLogs, setSearchLogs] = useState([]);
 
   // --- GEMINI AI ENGINE ---
@@ -253,7 +310,7 @@ function LevelUpMatcher() {
     }
   };
 
-  const finishSearch = (analysisData) => {
+  const finishSearch = async (analysisData) => {
     setSearchLogs(prev => [...prev, 
       `AI Identified Interests: ${analysisData.interests.join(', ') || 'General Mentorship'}`,
       `AI Identified Vibe: ${analysisData.vibe}`,
@@ -262,17 +319,34 @@ function LevelUpMatcher() {
       "Ranking matches..."
     ]);
 
-    setTimeout(() => {
-      const results = PROGRAM_DATABASE.map(prog => {
-        const { score, reasons } = calculateMatchScore(profile, prog, analysisData);
-        return { ...prog, score, reasons };
-      })
-      .filter(p => p.score > 0)
-      .sort((a, b) => b.score - a.score);
+    // Run local database matching
+    const localResults = PROGRAM_DATABASE.map(prog => {
+      const { score, reasons } = calculateMatchScore(profile, prog, analysisData);
+      return { ...prog, score, reasons };
+    })
+    .filter(p => p.score > 0)
+    .sort((a, b) => b.score - a.score);
 
-      setMatches(results);
-      setStep('results');
-    }, 2000);
+    setMatches(localResults);
+
+    // Also run web search for additional programs
+    setSearchLogs(prev => [...prev, "Searching web for additional programs..."]);
+    
+    const userZone = getZoneFromZip(profile.zip);
+    const searchQuery = analysisData.interests.length > 0 
+      ? analysisData.interests.slice(0, 2).join(" ") 
+      : "mentorship youth development";
+    
+    const webSearchResults = await callSearchAPI(
+      searchQuery,
+      analysisData.interests,
+      userZone !== "Unknown" ? `${userZone} Los Angeles California` : "Los Angeles California"
+    );
+
+    setWebResults(webSearchResults);
+    setSearchLogs(prev => [...prev, `Found ${webSearchResults.length} additional web results`]);
+    
+    setStep('results');
   };
 
   // CSV Export
@@ -432,7 +506,7 @@ function LevelUpMatcher() {
             <div className="p-4 border-b border-slate-100 bg-slate-50">
               <div className="flex justify-between items-center mb-3">
                 <h2 className="font-bold text-slate-800 text-lg">
-                  Found {matches.length} Matches
+                  Found {matches.length} Matches{webResults.length > 0 ? ` + ${webResults.length} Web Results` : ''}
                 </h2>
                 <div className="flex gap-2">
                   <button 
@@ -475,7 +549,7 @@ function LevelUpMatcher() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 bg-slate-50">
-              {matches.length === 0 ? (
+              {matches.length === 0 && webResults.length === 0 ? (
                 <div className="text-center py-12">
                   <XCircle className="mx-auto text-slate-300 mb-3" size={48} />
                   <h3 className="text-lg font-semibold text-slate-700">No Matches Found</h3>
@@ -511,12 +585,27 @@ function LevelUpMatcher() {
 
                   {/* Tier 3 Matches */}
                   {matches.some(m => m.score < 40) && (
-                    <div>
+                    <div className="mb-6">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">
                         Community Options
                       </h3>
                       {matches.filter(m => m.score < 40).map(prog => (
                         <ResultsCard key={prog.id} program={prog} reasons={prog.reasons} tier={3} />
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Web Search Results */}
+                  {webResults.length > 0 && (
+                    <div className="mb-6">
+                      <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
+                        <Search size={12} className="text-amber-500" /> Additional Web Discoveries
+                      </h3>
+                      <p className="text-xs text-slate-500 mb-3">
+                        These results were found via web search and may need additional vetting.
+                      </p>
+                      {webResults.map(result => (
+                        <WebResultCard key={result.id} result={result} />
                       ))}
                     </div>
                   )}

@@ -82,5 +82,81 @@ Respond ONLY with a valid JSON object in this exact format, no additional text:
     }
   });
 
+  // Google Custom Search API endpoint for finding programs
+  app.post("/api/search-programs", async (req, res) => {
+    const { query, interests, location } = req.body;
+
+    if (!query || typeof query !== "string") {
+      return res.status(400).json({ error: "Search query is required" });
+    }
+
+    const apiKey = process.env.GOOGLE_CUSTOM_SEARCH_API_KEY;
+    const cx = process.env.GOOGLE_CUSTOM_SEARCH_CX;
+
+    if (!apiKey || !cx) {
+      console.error("Google Custom Search API credentials not found");
+      return res.status(500).json({ 
+        error: "Search service not configured",
+        results: [] 
+      });
+    }
+
+    try {
+      // Build search query - combine user query with interests and location context
+      let searchQuery = `${query} free programs for foster youth`;
+      
+      if (interests && Array.isArray(interests) && interests.length > 0) {
+        searchQuery += ` ${interests.slice(0, 3).join(" ")}`;
+      }
+      
+      if (location) {
+        searchQuery += ` ${location}`;
+      }
+
+      const searchUrl = new URL("https://www.googleapis.com/customsearch/v1");
+      searchUrl.searchParams.set("key", apiKey);
+      searchUrl.searchParams.set("cx", cx);
+      searchUrl.searchParams.set("q", searchQuery);
+      searchUrl.searchParams.set("num", "10");
+
+      console.log("Searching Google Custom Search:", searchQuery);
+
+      const response = await fetch(searchUrl.toString());
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`Google Custom Search error: ${response.status} - ${errorText}`);
+        throw new Error(`Search API request failed: ${response.status}`);
+      }
+
+      const data = await response.json();
+      
+      // Transform Google search results into a structured format
+      const results = (data.items || []).map((item: any, index: number) => ({
+        id: `search-${index}`,
+        title: item.title || "Unknown Program",
+        description: item.snippet || "",
+        link: item.link || "",
+        displayLink: item.displayLink || "",
+        source: "web_search"
+      }));
+
+      console.log(`Found ${results.length} search results`);
+
+      return res.json({ 
+        results,
+        query: searchQuery,
+        totalResults: data.searchInformation?.totalResults || "0"
+      });
+
+    } catch (error) {
+      console.error("Error calling Google Custom Search API:", error);
+      return res.status(500).json({ 
+        error: "Search failed",
+        results: [] 
+      });
+    }
+  });
+
   return httpServer;
 }
