@@ -287,26 +287,80 @@ function LevelUpMatcher() {
   const [webResults, setWebResults] = useState([]);
   const [searchLogs, setSearchLogs] = useState([]);
 
-  // --- GEMINI AI ENGINE ---
-  // Sends the "Bio" to Gemini API for intelligent interpretation
+  // --- MAIN SEARCH FUNCTION ---
+  // Sends profile to backend /api/match endpoint for AI-powered matching
+  const [isLoading, setIsLoading] = useState(false);
+  
   const runHybridSearch = async () => {
     setStep('searching');
+    setIsLoading(true);
     setSearchLogs([
-      "Sending profile to Gemini AI...",
-      "Parsing bio for latent interests...",
-      "Analyzing personality/vibe requirements...",
-      "Generating robust search queries..."
+      "Connecting to matching engine...",
+      "Sending profile to AI agent..."
     ]);
 
+    // Add progressive log updates
+    const logInterval = setInterval(() => {
+      setSearchLogs(prev => {
+        if (prev.length < 6) {
+          const additionalLogs = [
+            "Analyzing bio for latent interests...",
+            "Identifying personality traits...",
+            "Searching vetted program database...",
+            "Calculating match scores..."
+          ];
+          const nextLog = additionalLogs[prev.length - 2];
+          if (nextLog) return [...prev, nextLog];
+        }
+        return prev;
+      });
+    }, 800);
+
     try {
-      const extractedData = await callGeminiAPI(profile.bio);
-      setAiAnalysis(extractedData);
-      finishSearch(extractedData);
+      const response = await fetch('/api/match', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          age: profile.age,
+          zip: profile.zip,
+          ethnicity: profile.ethnicity,
+          gender: profile.gender,
+          bio: profile.bio
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`API request failed: ${response.status}`);
+      }
+
+      const data = await response.json();
+      
+      // Update state with server response
+      setAiAnalysis(data.aiAnalysis || { interests: [], vibe: "Neutral" });
+      setMatches(data.matches || []);
+      setWebResults(data.webResults || []);
+      
+      setSearchLogs(prev => [
+        ...prev,
+        `AI identified interests: ${data.aiAnalysis?.interests?.join(', ') || 'General'}`,
+        `Found ${data.matches?.length || 0} program matches`,
+        `Found ${data.webResults?.length || 0} web results`
+      ]);
+      
+      setStep('results');
     } catch (error) {
       console.error("Error in hybrid search:", error);
+      setSearchLogs(prev => [...prev, "Error connecting to server. Using local fallback..."]);
+      
+      // Fallback to local matching if API fails
       const fallbackData = { interests: [], vibe: "Neutral" };
       setAiAnalysis(fallbackData);
       finishSearch(fallbackData);
+    } finally {
+      clearInterval(logInterval);
+      setIsLoading(false);
     }
   };
 
