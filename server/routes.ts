@@ -66,7 +66,7 @@ Respond ONLY with a valid JSON array of 5 search query strings, no additional te
 
   try {
     const geminiResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -122,11 +122,16 @@ Respond ONLY with a valid JSON array of 5 search query strings, no additional te
         const searchResponse = await fetch(searchUrl.toString());
 
         if (!searchResponse.ok) {
-          console.error(`Google search error for query "${query}": ${searchResponse.status}`);
+          const errorText = await searchResponse.text();
+          console.error(`Google search error for query "${query}": ${searchResponse.status} - ${errorText}`);
           continue;
         }
 
         const searchData = await searchResponse.json();
+        console.log(`Google search for query ${i + 1} returned ${searchData.items?.length || 0} items. Total: ${searchData.searchInformation?.totalResults || 0}`);
+        if (!searchData.items && searchData.error) {
+          console.error(`Google search error details:`, searchData.error);
+        }
         const items = searchData.items || [];
 
         for (const item of items) {
@@ -200,7 +205,7 @@ Example format:
 
   try {
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
