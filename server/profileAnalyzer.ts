@@ -169,10 +169,10 @@ function validateAndNormalizeAnalysis(
     goals: Array.isArray(parsed.combined?.goals) ? parsed.combined.goals : [...explicit.goals, ...inferred.goals],
     vibe: parsed.combined?.vibe || inferred.vibe,
   } : {
-    searchInterests: [...new Set([...explicit.interests, ...inferred.interests])],
+    searchInterests: Array.from(new Set([...explicit.interests, ...inferred.interests])),
     formatPreference: explicit.formatPreference || inferred.formatPreference,
     programTypes: inferred.programTypes,
-    goals: [...new Set([...explicit.goals, ...inferred.goals])],
+    goals: Array.from(new Set([...explicit.goals, ...inferred.goals])),
     vibe: inferred.vibe,
   };
 
