@@ -1,0 +1,569 @@
+## Phase 4: Search Execution & Coarse Filtering
+
+**Goal:** Execute all queries against Google Custom Search, deduplicate results, and use Gemini to filter down to candidates worth deep inspection.
+
+---
+
+### What Currently Exists
+
+- Query generator from Phase 3 produces template + AI queries
+- Current app has Google Custom Search integration
+- Current app has a basic vetting step (but filters after search, not before deep inspection)
+
+---
+
+### What To Build in Phase 4
+
+**1. Search executor** — Runs all queries, collects results, deduplicates by URL
+
+**2. Coarse filter** — Gemini quickly reviews titles/snippets to eliminate obviously bad results
+
+**3. Candidate prioritization** — Rank candidates by likely value before deep inspection
+
+**4. Diagnosis generator** — When few candidates pass, explain why (for retry logic in Phase 7)
+
+---
+
+### Files to Create/Modify
+
+**File 1: `server/searchExecutor.ts`** (new file)
+
+```typescript
+import type { SearchResult, GeneratedQueries } from "./types";
+
+// Helper to add delay between API calls
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+export async function executeSearchQueries(
+  queries: GeneratedQueries
+): Promise<{ results: SearchResult[]; queriesRun: number }> {
+  const googleApiKey = process.env.GOOGLE_CUSTOM_SEARCH_API_KEY;
+  const cx = process.env.GOOGLE_CUSTOM_SEARCH_CX;
+
+  if (!googleApiKey || !cx) {
+    console.error("Google Custom Search credentials not found");
+    throw new Error("Google Custom Search not configured");
+  }
+
+  const allQueries = [
+    ...queries.templateQueries,
+    ...queries.aiGeneratedQueries,
+  ];
+
+  const allResults: SearchResult[] = [];
+  const seenUrls = new Set<string>();
+
+  for (let i = 0; i < allQueries.length; i++) {
+    const query = allQueries[i];
+
+    // Add delay between requests (except for the first one)
+    if (i > 0) {
+      await delay(300);
+    }
+
+    const searchUrl = new URL("https://www.googleapis.com/customsearch/v1");
+    searchUrl.searchParams.set("key", googleApiKey);
+    searchUrl.searchParams.set("cx", cx);
+    searchUrl.searchParams.set("q", query);
+    searchUrl.searchParams.set("num", "7"); // 7 results per query
+
+    console.log(`Searching (${i + 1}/${allQueries.length}): ${query}`);
+
+    try {
+      const response = await fetch(searchUrl.toString());
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`Google search error for query "${query}": ${response.status} - ${errorText}`);
+        continue;
+      }
+
+      const data = await response.json();
+      const items = data.items || [];
+
+      for (const item of items) {
+        const url = item.link || "";
+        
+        // Deduplicate by URL
+        if (url && !seenUrls.has(url)) {
+          seenUrls.add(url);
+          allResults.push({
+            title: item.title || "Unknown",
+            url: url,
+            snippet: item.snippet || "",
+            querySource: query,
+          });
+        }
+      }
+    } catch (error) {
+      console.error(`Error searching for "${query}":`, error);
+    }
+  }
+
+  console.log(`Search complete: ${allResults.length} unique results from ${allQueries.length} queries`);
+  
+  return {
+    results: allResults,
+    queriesRun: allQueries.length,
+  };
+}
+```
+
+---
+
+**File 2: `server/coarseFilter.ts`** (new file)
+
+```typescript
+import type { 
+  SearchResult, 
+  CoarseFilteredCandidate, 
+  CoarseFilterResult,
+  YouthProfileInput,
+  ProfileAnalysis,
+  LocationContext
+} from "./types";
+
+// Placeholder prompt - will be replaced with optimized version later
+const COARSE_FILTER_PROMPT = `PLACEHOLDER: This prompt will be provided separately.
+
+You are filtering search results to find programs for foster youth.
+Review each result and decide: KEEP or DISCARD.
+
+KEEP if the result appears to be:
+- A nonprofit organization page (.org, known orgs)
+- A government program page (.gov, county sites)
+- A program/application page for youth
+- Age-appropriate based on title/snippet
+- Location-relevant or offers online/virtual options
+- Free or scholarship-based programs
+
+DISCARD if the result appears to be:
+- A news article ABOUT programs (not the program itself)
+- A listicle ("Top 10 programs...", "Best programs...")
+- A commercial/paid service (tutoring companies, for-profit camps)
+- Clearly wrong age group (early childhood, seniors, adult-only)
+- Clearly wrong location with no virtual option
+- A PDF document or downloadable file
+- A social media post
+- An event that has clearly passed
+
+For each result, respond with:
+- decision: "keep" or "discard"
+- reason: brief explanation
+- score: 1-100 confidence this is a real, relevant program (only for "keep")
+- category: why it passed - "foster-specific", "interest-match", "known-org", "government", "location-match" (only for "keep")`;
+
+export async function coarseFilterResults(
+  results: SearchResult[],
+  input: YouthProfileInput,
+  analysis: ProfileAnalysis,
+  location: LocationContext
+): Promise<CoarseFilterResult> {
+  const apiKey = process.env.GEMINI_API_KEY;
+
+  if (!apiKey) {
+    console.error("GEMINI_API_KEY not found");
+    // Fallback: keep all results with low confidence
+    return {
+      candidates: results.map((r, i) => ({
+        url: r.url,
+        title: r.title,
+        snippet: r.snippet,
+        coarseScore: 50,
+        dominated: "unfiltered",
+      })),
+      discarded: [],
+      candidateCount: results.length,
+      diagnosis: null,
+    };
+  }
+
+  // Process in batches to avoid token limits
+  const BATCH_SIZE = 15;
+  const allCandidates: CoarseFilteredCandidate[] = [];
+  const allDiscarded: Array<{ url: string; reason: string }> = [];
+
+  for (let i = 0; i < results.length; i += BATCH_SIZE) {
+    const batch = results.slice(i, i + BATCH_SIZE);
+    const batchResult = await filterBatch(batch, input, analysis, location, apiKey);
+    
+    allCandidates.push(...batchResult.candidates);
+    allDiscarded.push(...batchResult.discarded);
+  }
+
+  // Sort candidates by score descending
+  allCandidates.sort((a, b) => b.coarseScore - a.coarseScore);
+
+  // Generate diagnosis if few candidates
+  const diagnosis = generateDiagnosis(allCandidates, allDiscarded);
+
+  console.log(`Coarse filter: ${allCandidates.length} candidates, ${allDiscarded.length} discarded`);
+
+  return {
+    candidates: allCandidates,
+    discarded: allDiscarded,
+    candidateCount: allCandidates.length,
+    diagnosis,
+  };
+}
+
+async function filterBatch(
+  batch: SearchResult[],
+  input: YouthProfileInput,
+  analysis: ProfileAnalysis,
+  location: LocationContext,
+  apiKey: string
+): Promise<{ candidates: CoarseFilteredCandidate[]; discarded: Array<{ url: string; reason: string }> }> {
+  const resultsText = batch
+    .map((r, i) => `[${i + 1}] Title: ${r.title}\n    URL: ${r.url}\n    Snippet: ${r.snippet}`)
+    .join("\n\n");
+
+  const prompt = `${COARSE_FILTER_PROMPT}
+
+Youth Profile:
+- Age: ${input.age}
+- Location: ${location.neighborhood}, ${location.city}, ${location.state}
+- Interests: ${analysis.combined.searchInterests.join(", ")}
+- Format preference: ${analysis.combined.formatPreference}
+
+Search Results to Filter:
+${resultsText}
+
+Respond with a JSON array where each element corresponds to a result:
+[
+  {"index": 1, "decision": "keep", "reason": "...", "score": 85, "category": "interest-match"},
+  {"index": 2, "decision": "discard", "reason": "news article about programs"},
+  ...
+]`;
+
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 2048,
+          },
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      console.error(`Gemini coarse filter error: ${response.status}`);
+      // Fallback: keep all with medium confidence
+      return {
+        candidates: batch.map(r => ({
+          url: r.url,
+          title: r.title,
+          snippet: r.snippet,
+          coarseScore: 50,
+          dominated: "unfiltered",
+        })),
+        discarded: [],
+      };
+    }
+
+    const data = await response.json();
+    const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+
+    // Extract JSON array
+    const jsonMatch = textResponse.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) {
+      console.error("Could not parse coarse filter response");
+      return {
+        candidates: batch.map(r => ({
+          url: r.url,
+          title: r.title,
+          snippet: r.snippet,
+          coarseScore: 50,
+          dominated: "unfiltered",
+        })),
+        discarded: [],
+      };
+    }
+
+    const decisions = JSON.parse(jsonMatch[0]);
+    const candidates: CoarseFilteredCandidate[] = [];
+    const discarded: Array<{ url: string; reason: string }> = [];
+
+    for (const decision of decisions) {
+      const resultIndex = decision.index - 1;
+      if (resultIndex < 0 || resultIndex >= batch.length) continue;
+
+      const result = batch[resultIndex];
+
+      if (decision.decision === "keep") {
+        candidates.push({
+          url: result.url,
+          title: result.title,
+          snippet: result.snippet,
+          coarseScore: decision.score || 50,
+          dominated: decision.category || "unknown",
+        });
+      } else {
+        discarded.push({
+          url: result.url,
+          reason: decision.reason || "Unknown reason",
+        });
+      }
+    }
+
+    return { candidates, discarded };
+  } catch (error) {
+    console.error("Error in coarse filter batch:", error);
+    return {
+      candidates: batch.map(r => ({
+        url: r.url,
+        title: r.title,
+        snippet: r.snippet,
+        coarseScore: 50,
+        dominated: "unfiltered",
+      })),
+      discarded: [],
+    };
+  }
+}
+
+function generateDiagnosis(
+  candidates: CoarseFilteredCandidate[],
+  discarded: Array<{ url: string; reason: string }>
+): string | null {
+  if (candidates.length >= 8) {
+    return null; // Enough candidates, no diagnosis needed
+  }
+
+  // Count discard reasons
+  const reasonCounts: Record<string, number> = {};
+  for (const d of discarded) {
+    const reason = categorizeDiscardReason(d.reason);
+    reasonCounts[reason] = (reasonCounts[reason] || 0) + 1;
+  }
+
+  // Find top reasons
+  const sortedReasons = Object.entries(reasonCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3);
+
+  if (sortedReasons.length === 0) {
+    return "Few results returned from search queries";
+  }
+
+  const topReason = sortedReasons[0][0];
+  const topCount = sortedReasons[0][1];
+  const totalDiscarded = discarded.length;
+
+  if (topCount > totalDiscarded * 0.4) {
+    return `Most results (${topCount}/${totalDiscarded}) were ${topReason}`;
+  }
+
+  return `Results filtered out due to: ${sortedReasons.map(([r, c]) => `${r} (${c})`).join(", ")}`;
+}
+
+function categorizeDiscardReason(reason: string): string {
+  const r = reason.toLowerCase();
+  
+  if (r.includes("news") || r.includes("article") || r.includes("blog")) {
+    return "news articles";
+  }
+  if (r.includes("listicle") || r.includes("top 10") || r.includes("best")) {
+    return "listicles";
+  }
+  if (r.includes("paid") || r.includes("commercial") || r.includes("for-profit")) {
+    return "paid services";
+  }
+  if (r.includes("age") || r.includes("adult") || r.includes("senior") || r.includes("child")) {
+    return "wrong age group";
+  }
+  if (r.includes("location") || r.includes("wrong state") || r.includes("different city")) {
+    return "wrong location";
+  }
+  if (r.includes("pdf") || r.includes("download") || r.includes("document")) {
+    return "documents/PDFs";
+  }
+  if (r.includes("social media") || r.includes("facebook") || r.includes("instagram")) {
+    return "social media posts";
+  }
+  if (r.includes("past") || r.includes("expired") || r.includes("ended")) {
+    return "past events";
+  }
+  
+  return "not relevant";
+}
+
+// Prioritize candidates for deep inspection
+export function prioritizeCandidates(
+  candidates: CoarseFilteredCandidate[]
+): CoarseFilteredCandidate[] {
+  // Already sorted by score, but apply additional priority rules
+  return candidates.sort((a, b) => {
+    // Foster-specific always first
+    if (a.dominated === "foster-specific" && b.dominated !== "foster-specific") return -1;
+    if (b.dominated === "foster-specific" && a.dominated !== "foster-specific") return 1;
+    
+    // Government sites high priority
+    if (a.dominated === "government" && b.dominated !== "government") return -1;
+    if (b.dominated === "government" && a.dominated !== "government") return 1;
+    
+    // Known orgs next
+    if (a.dominated === "known-org" && b.dominated !== "known-org") return -1;
+    if (b.dominated === "known-org" && a.dominated !== "known-org") return 1;
+    
+    // Then by score
+    return b.coarseScore - a.coarseScore;
+  });
+}
+
+// Get top N candidates for deep inspection
+export function getTopCandidates(
+  candidates: CoarseFilteredCandidate[],
+  maxCount: number = 15
+): CoarseFilteredCandidate[] {
+  const prioritized = prioritizeCandidates(candidates);
+  return prioritized.slice(0, maxCount);
+}
+```
+
+---
+
+**File 3: `server/routes.ts`** (modify existing)
+
+Add a test endpoint for search execution and coarse filtering:
+
+```typescript
+// Add these imports at the top
+import { executeSearchQueries } from "./searchExecutor";
+import { coarseFilterResults, getTopCandidates } from "./coarseFilter";
+
+// Add this new test endpoint
+app.post("/api/search-and-filter-v2", async (req, res) => {
+  const { age, zip, ethnicity, gender, bio } = req.body;
+
+  if (!age || !zip || !bio) {
+    return res.status(400).json({
+      error: "Profile requires age, zip, and bio fields",
+    });
+  }
+
+  const input: YouthProfileInput = {
+    age: Number(age),
+    zip: String(zip),
+    ethnicity: ethnicity || "Not specified",
+    gender: gender || "Not specified",
+    bio: String(bio),
+  };
+
+  try {
+    // Get location context
+    const location = getLocationFromZip(input.zip);
+
+    // Analyze profile
+    const analysis = await analyzeProfile(input);
+
+    // Generate queries
+    const queries = await generateAllQueries(input, analysis, location);
+
+    // Execute searches
+    const searchResults = await executeSearchQueries(queries);
+
+    // Coarse filter
+    const filterResult = await coarseFilterResults(
+      searchResults.results,
+      input,
+      analysis,
+      location
+    );
+
+    // Get top candidates for deep inspection
+    const topCandidates = getTopCandidates(filterResult.candidates, 15);
+
+    return res.json({
+      input,
+      location,
+      profileCompleteness: analysis.profileCompleteness,
+      queries: {
+        templateCount: queries.templateQueries.length,
+        aiGeneratedCount: queries.aiGeneratedQueries.length,
+        total: queries.totalQueries,
+      },
+      search: {
+        totalResults: searchResults.results.length,
+        queriesRun: searchResults.queriesRun,
+      },
+      filter: {
+        candidatesCount: filterResult.candidateCount,
+        discardedCount: filterResult.discarded.length,
+        diagnosis: filterResult.diagnosis,
+        topCandidatesCount: topCandidates.length,
+      },
+      topCandidates: topCandidates,
+      discardedSample: filterResult.discarded.slice(0, 10), // First 10 discarded for debugging
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error("Error in search-and-filter-v2:", error);
+    return res.status(500).json({
+      error: "Failed to search and filter",
+      details: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+});
+```
+
+---
+
+### How to Test Phase 4
+
+**Test 1: Full search and filter flow**
+```json
+POST /api/search-and-filter-v2
+{
+  "age": 16,
+  "zip": "90011",
+  "ethnicity": "Hispanic/Latino",
+  "gender": "Female",
+  "bio": "I like art and drawing. I want to learn more about graphic design and maybe become an artist someday."
+}
+```
+
+Expected:
+- `search.totalResults`: 30-80 unique results
+- `filter.candidatesCount`: 10-30 (depends on result quality)
+- `filter.discardedCount`: Some results discarded
+- `topCandidates`: Up to 15 prioritized candidates
+- Each candidate has `coarseScore` and `dominated` category
+
+**Test 2: Sparse profile**
+```json
+POST /api/search-and-filter-v2
+{
+  "age": 15,
+  "zip": "91402",
+  "ethnicity": "Not specified",
+  "gender": "Not specified",
+  "bio": "likes video games"
+}
+```
+
+Expected:
+- Should still return results
+- May have `diagnosis` explaining if few candidates passed
+
+---
+
+### Success Criteria for Phase 4
+
+- [ ] New `/api/search-and-filter-v2` endpoint works
+- [ ] Search executes all queries and returns deduplicated results
+- [ ] Coarse filter processes results and produces candidates/discarded lists
+- [ ] Each candidate has `coarseScore` (1-100) and `dominated` category
+- [ ] Candidates are prioritized (foster-specific first, then government, then known-org)
+- [ ] `topCandidates` limited to 15 maximum
+- [ ] `diagnosis` generated when few candidates pass
+- [ ] `discardedSample` shows reasons for filtering
+- [ ] Existing endpoints still work
