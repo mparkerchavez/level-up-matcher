@@ -1,0 +1,449 @@
+## Phase 1: Data Foundations
+
+**Goal:** Set up the location utilities and TypeScript interfaces that the rest of the pipeline depends on.
+
+---
+
+### What Currently Exists
+
+The app has a `/api/match` endpoint that accepts:
+```typescript
+{ age: number, zip: string, bio: string }
+```
+
+The frontend also captures `ethnicity` and `gender` but these aren't being used in the backend yet.
+
+---
+
+### What To Build in Phase 1
+
+**1. Expand input types to include ethnicity and gender**
+
+**2. Create ZIP-to-location lookup utility for LA County**
+
+The system needs to derive neighborhood, city, county, and state from a ZIP code. This enables neighborhood-level search queries instead of city-level (critical for LA where "Los Angeles" is too broad).
+
+**3. Create all TypeScript interfaces for the new pipeline**
+
+These types will be used across all subsequent phases.
+
+---
+
+### Files to Create/Modify
+
+**File 1: `server/types.ts`** (new file)
+
+```typescript
+// ============================================
+// INPUT TYPES
+// ============================================
+
+export interface YouthProfileInput {
+  age: number;
+  zip: string;
+  ethnicity: string;
+  gender: string;
+  bio: string;
+}
+
+// ============================================
+// LOCATION TYPES
+// ============================================
+
+export interface LocationContext {
+  zip: string;
+  neighborhood: string;
+  adjacentNeighborhoods: string[];
+  city: string;
+  county: string;
+  state: string;
+}
+
+// ============================================
+// PROFILE ANALYSIS TYPES (Step 2)
+// ============================================
+
+export interface ProfileAnalysis {
+  explicit: {
+    interests: string[];
+    formatPreference: string | null;
+    goals: string[];
+    mentorNeeds: string | null;
+  };
+  inferred: {
+    interests: string[];
+    formatPreference: "in-person" | "online" | "hybrid" | "flexible";
+    programTypes: string[];
+    goals: string[];
+    vibe: string;
+  };
+  combined: {
+    searchInterests: string[];
+    formatPreference: string;
+    programTypes: string[];
+    goals: string[];
+    vibe: string;
+  };
+  profileCompleteness: "sparse" | "moderate" | "detailed";
+}
+
+// ============================================
+// SEARCH TYPES (Steps 3-4)
+// ============================================
+
+export interface GeneratedQueries {
+  templateQueries: string[];
+  aiGeneratedQueries: string[];
+  totalQueries: number;
+}
+
+export interface SearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+  querySource: string;  // Which query found this result
+}
+
+export interface CoarseFilteredCandidate {
+  url: string;
+  title: string;
+  snippet: string;
+  coarseScore: number;
+  dominated: string;  // Why it passed: "foster-specific", "interest-match", etc.
+}
+
+export interface CoarseFilterResult {
+  candidates: CoarseFilteredCandidate[];
+  discarded: Array<{ url: string; reason: string }>;
+  candidateCount: number;
+  diagnosis: string | null;  // If few candidates, why?
+}
+
+// ============================================
+// DEEP INSPECTION TYPES (Step 5)
+// ============================================
+
+export interface FetchedPage {
+  url: string;
+  status: "success" | "failed" | "blocked";
+  content: string | null;
+  links: string[];
+  fetchedAt: string;
+}
+
+export interface Program {
+  // Core identity
+  id: string;
+  programName: string;
+  organization: string;
+  description: string;
+  category: string;
+  
+  // Eligibility & access
+  eligibility: string;
+  ages: [number, number] | null;
+  cost: "free" | "sliding-scale" | "scholarship-available" | "paid";
+  isFree: boolean;
+  format: "in-person" | "online" | "hybrid";
+  
+  // Location
+  location: string | null;
+  distanceEstimate: string | null;
+  
+  // Action URLs
+  signupUrl: string | null;
+  sourceUrl: string;
+  
+  // Actionability details
+  signupMethod: "online-form" | "email" | "phone" | "in-person" | "contact-required" | "unknown";
+  contactEmail: string | null;
+  contactPhone: string | null;
+  nextSteps: string[];
+  
+  // Freshness
+  freshnessStatus: "active" | "likely-active" | "uncertain";
+  freshnessEvidence: string;
+  applicationDeadline: string | null;
+  programDates: string | null;
+  
+  // Match quality
+  matchScore: number;
+  matchReasons: string[];
+  concerns: string[];
+  tier: "best-bet" | "good-option" | "worth-exploring";
+  
+  // Metadata
+  inspectedAt: string;
+}
+
+// ============================================
+// QUALITY GATE TYPES (Step 6)
+// ============================================
+
+export interface QualityAssessment {
+  bestBetsCount: number;
+  goodOptionsCount: number;
+  worthExploringCount: number;
+  totalQualified: number;
+  averageMatchScore: number;
+  freshnessBreakdown: {
+    active: number;
+    likelyActive: number;
+    uncertain: number;
+  };
+}
+
+export interface IterationContext {
+  count: number;
+  maxIterations: number;
+  previousDiagnoses: string[];
+  queriesAlreadyRun: string[];
+}
+
+export interface LimitedResultsMessage {
+  headline: string;
+  diagnosis: string;
+  suggestions: string[];
+  showEditPrompt: boolean;
+}
+
+// ============================================
+// FINAL OUTPUT TYPES
+// ============================================
+
+export interface FallbackResource {
+  name: string;
+  url: string;
+  description: string;
+  type: "national" | "state" | "county" | "online";
+}
+
+export interface ResultsTiered {
+  bestBets: Program[];
+  goodOptions: Program[];
+  worthExploring: Program[];
+  counts: {
+    bestBets: number;
+    goodOptions: number;
+    worthExploring: number;
+    total: number;
+  };
+}
+
+export interface SearchStatus {
+  outcome: "success" | "limited-results" | "no-results";
+  limitedResultsMessage?: LimitedResultsMessage;
+}
+
+export interface SearchMetadata {
+  searchId: string;
+  timestamp: string;
+  processingTimeMs: number;
+  iterationCount: number;
+  totalQueriesRun: number;
+  totalPagesInspected: number;
+  queryBreakdown: {
+    templateQueries: number;
+    aiGeneratedQueries: number;
+    retryQueries: number;
+  };
+}
+
+export interface MatchResponse {
+  input: YouthProfileInput;
+  location: LocationContext;
+  profileAnalysis: ProfileAnalysis;
+  results: ResultsTiered;
+  status: SearchStatus;
+  fallbackResources: FallbackResource[];
+  metadata: SearchMetadata;
+}
+```
+
+---
+
+**File 2: `server/locationLookup.ts`** (new file)
+
+```typescript
+import type { LocationContext } from "./types";
+
+// LA County ZIP to neighborhood mapping
+// Start with a subset of common ZIPs - can expand over time
+const LA_ZIP_DATA: Record<string, { neighborhood: string; adjacent: string[] }> = {
+  // South LA
+  "90011": { neighborhood: "South Los Angeles", adjacent: ["Historic South-Central", "Florence", "Exposition Park"] },
+  "90037": { neighborhood: "South Los Angeles", adjacent: ["Vermont Square", "Exposition Park", "Florence"] },
+  "90003": { neighborhood: "South Los Angeles", adjacent: ["Florence", "Watts", "Historic South-Central"] },
+  "90044": { neighborhood: "Vermont-Slauson", adjacent: ["Hyde Park", "Vermont Square", "Florence"] },
+  "90059": { neighborhood: "Watts", adjacent: ["Willowbrook", "South Los Angeles", "Compton"] },
+  
+  // East LA
+  "90022": { neighborhood: "East Los Angeles", adjacent: ["Boyle Heights", "Commerce", "Montebello"] },
+  "90023": { neighborhood: "East Los Angeles", adjacent: ["Boyle Heights", "Vernon", "Commerce"] },
+  "90063": { neighborhood: "East Los Angeles", adjacent: ["Boyle Heights", "Lincoln Heights", "El Sereno"] },
+  "90033": { neighborhood: "Boyle Heights", adjacent: ["East Los Angeles", "Lincoln Heights", "Downtown"] },
+  
+  // Central LA
+  "90012": { neighborhood: "Downtown Los Angeles", adjacent: ["Chinatown", "Little Tokyo", "Arts District"] },
+  "90013": { neighborhood: "Downtown Los Angeles", adjacent: ["Skid Row", "Arts District", "Little Tokyo"] },
+  "90014": { neighborhood: "Downtown Los Angeles", adjacent: ["Fashion District", "South Park", "Financial District"] },
+  "90015": { neighborhood: "South Park", adjacent: ["Downtown", "Pico-Union", "Fashion District"] },
+  "90017": { neighborhood: "Downtown Los Angeles", adjacent: ["Westlake", "Pico-Union", "Koreatown"] },
+  
+  // Hollywood / Central
+  "90028": { neighborhood: "Hollywood", adjacent: ["East Hollywood", "Los Feliz", "Hollywood Hills"] },
+  "90038": { neighborhood: "Hollywood", adjacent: ["East Hollywood", "Hancock Park", "Koreatown"] },
+  "90029": { neighborhood: "East Hollywood", adjacent: ["Los Feliz", "Silver Lake", "Hollywood"] },
+  "90004": { neighborhood: "Los Feliz", adjacent: ["Silver Lake", "East Hollywood", "Griffith Park"] },
+  
+  // Westside
+  "90024": { neighborhood: "Westwood", adjacent: ["Bel Air", "Brentwood", "West Los Angeles"] },
+  "90025": { neighborhood: "West Los Angeles", adjacent: ["Sawtelle", "Westwood", "Mar Vista"] },
+  "90064": { neighborhood: "Rancho Park", adjacent: ["Cheviot Hills", "Palms", "West Los Angeles"] },
+  "90034": { neighborhood: "Palms", adjacent: ["Culver City", "Mar Vista", "Cheviot Hills"] },
+  "90066": { neighborhood: "Mar Vista", adjacent: ["Venice", "Palms", "Del Rey"] },
+  "90291": { neighborhood: "Venice", adjacent: ["Mar Vista", "Marina del Rey", "Santa Monica"] },
+  "90401": { neighborhood: "Santa Monica", adjacent: ["Venice", "Ocean Park", "Brentwood"] },
+  
+  // San Fernando Valley
+  "91402": { neighborhood: "Panorama City", adjacent: ["Van Nuys", "North Hollywood", "Arleta"] },
+  "91405": { neighborhood: "Van Nuys", adjacent: ["Panorama City", "Sherman Oaks", "North Hollywood"] },
+  "91601": { neighborhood: "North Hollywood", adjacent: ["Valley Village", "Studio City", "Burbank"] },
+  "91606": { neighborhood: "North Hollywood", adjacent: ["Valley Village", "Van Nuys", "Panorama City"] },
+  "91316": { neighborhood: "Encino", adjacent: ["Tarzana", "Sherman Oaks", "Lake Balboa"] },
+  "91335": { neighborhood: "Reseda", adjacent: ["Tarzana", "Northridge", "Lake Balboa"] },
+  "91324": { neighborhood: "Northridge", adjacent: ["Granada Hills", "Reseda", "North Hills"] },
+  "91331": { neighborhood: "Pacoima", adjacent: ["Arleta", "Sun Valley", "San Fernando"] },
+  "91352": { neighborhood: "Sun Valley", adjacent: ["Burbank", "North Hollywood", "Pacoima"] },
+  
+  // South Bay
+  "90220": { neighborhood: "Compton", adjacent: ["Willowbrook", "Paramount", "Lynwood"] },
+  "90221": { neighborhood: "Compton", adjacent: ["Long Beach", "Paramount", "Carson"] },
+  "90247": { neighborhood: "Gardena", adjacent: ["Harbor Gateway", "Torrance", "Hawthorne"] },
+  "90250": { neighborhood: "Hawthorne", adjacent: ["Lawndale", "Inglewood", "Gardena"] },
+  "90301": { neighborhood: "Inglewood", adjacent: ["Hawthorne", "Lennox", "Hyde Park"] },
+  "90501": { neighborhood: "Torrance", adjacent: ["Gardena", "Carson", "Lomita"] },
+  "90802": { neighborhood: "Long Beach", adjacent: ["Signal Hill", "Carson", "San Pedro"] },
+  
+  // Harbor
+  "90731": { neighborhood: "San Pedro", adjacent: ["Wilmington", "Harbor City", "Long Beach"] },
+  "90744": { neighborhood: "Wilmington", adjacent: ["San Pedro", "Carson", "Harbor City"] },
+  "90710": { neighborhood: "Harbor City", adjacent: ["Wilmington", "Torrance", "San Pedro"] },
+};
+
+// Default fallback for unknown ZIPs
+const DEFAULT_LOCATION = {
+  neighborhood: "Los Angeles",
+  adjacent: []
+};
+
+export function getLocationFromZip(zip: string): LocationContext {
+  const zipData = LA_ZIP_DATA[zip] || DEFAULT_LOCATION;
+  
+  return {
+    zip,
+    neighborhood: zipData.neighborhood,
+    adjacentNeighborhoods: zipData.adjacent,
+    city: "Los Angeles",  // Could be expanded for non-LA zips
+    county: "Los Angeles",
+    state: "California"
+  };
+}
+
+// Helper to check if a ZIP is in our detailed lookup
+export function hasDetailedLocation(zip: string): boolean {
+  return zip in LA_ZIP_DATA;
+}
+
+// Get all neighborhoods for broader searches
+export function getSearchNeighborhoods(zip: string): string[] {
+  const location = getLocationFromZip(zip);
+  return [location.neighborhood, ...location.adjacentNeighborhoods];
+}
+```
+
+---
+
+**File 3: `server/fallbackResources.ts`** (new file)
+
+```typescript
+import type { FallbackResource } from "./types";
+
+// These are always shown, regardless of search results
+export const FALLBACK_RESOURCES: FallbackResource[] = [
+  {
+    name: "Foster Club",
+    url: "https://www.fosterclub.com/",
+    description: "National network with resources for foster youth in all 50 states",
+    type: "national"
+  },
+  {
+    name: "California Youth Connection",
+    url: "https://calyouthconn.org/",
+    description: "Statewide advocacy and resources for foster youth in California",
+    type: "state"
+  },
+  {
+    name: "LA County DCFS Independent Living Program",
+    url: "https://dcfs.lacounty.gov/ilp/",
+    description: "Official county transition services for foster youth",
+    type: "county"
+  },
+  {
+    name: "United Friends of the Children",
+    url: "https://www.unitedfriends.org/",
+    description: "Education and career support for foster youth in Los Angeles",
+    type: "county"
+  },
+  {
+    name: "First Star UCLA Bruin Guardian Scholars Academy",
+    url: "https://firststar.org/academies/ucla/",
+    description: "College preparation and support for foster youth",
+    type: "state"
+  }
+];
+
+export function getFallbackResources(): FallbackResource[] {
+  return FALLBACK_RESOURCES;
+}
+```
+
+---
+
+### How to Test Phase 1
+
+Create a simple test endpoint or script:
+
+```typescript
+import { getLocationFromZip, hasDetailedLocation, getSearchNeighborhoods } from "./locationLookup";
+
+// Test known ZIP
+const location1 = getLocationFromZip("90011");
+console.log("90011:", location1);
+// Expected: { zip: "90011", neighborhood: "South Los Angeles", adjacentNeighborhoods: [...], city: "Los Angeles", ... }
+
+// Test unknown ZIP (should return default)
+const location2 = getLocationFromZip("99999");
+console.log("99999:", location2);
+// Expected: { zip: "99999", neighborhood: "Los Angeles", adjacentNeighborhoods: [], ... }
+
+// Test search neighborhoods
+const neighborhoods = getSearchNeighborhoods("90011");
+console.log("Search neighborhoods for 90011:", neighborhoods);
+// Expected: ["South Los Angeles", "Historic South-Central", "Florence", "Exposition Park"]
+
+// Test hasDetailedLocation
+console.log("Has detailed 90011:", hasDetailedLocation("90011")); // true
+console.log("Has detailed 99999:", hasDetailedLocation("99999")); // false
+```
+
+---
+
+### Success Criteria for Phase 1
+
+- [ ] All TypeScript types compile without errors
+- [ ] `getLocationFromZip()` returns correct neighborhood for known ZIPs
+- [ ] `getLocationFromZip()` returns sensible default for unknown ZIPs
+- [ ] `getSearchNeighborhoods()` returns primary + adjacent neighborhoods
+- [ ] `getFallbackResources()` returns the resource list
+- [ ] Existing app still works (no breaking changes yet)
