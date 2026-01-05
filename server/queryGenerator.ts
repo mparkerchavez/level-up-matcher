@@ -264,13 +264,13 @@ function normalizeQuery(query: string): string {
 }
 
 function similarityScore(a: string, b: string): number {
-  const wordsA = new Set(a.split(" "));
+  const wordsA = a.split(" ");
   const wordsB = new Set(b.split(" "));
   
-  const intersection = [...wordsA].filter(w => wordsB.has(w)).length;
-  const union = new Set([...wordsA, ...wordsB]).size;
+  const intersection = wordsA.filter(w => wordsB.has(w)).length;
+  const uniqueWords = new Set(wordsA.concat(Array.from(wordsB)));
   
-  return intersection / union;
+  return intersection / uniqueWords.size;
 }
 
 // ============================================
