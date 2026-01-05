@@ -2,6 +2,8 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { analyzeProfile } from "./profileAnalyzer";
+import { generateAllQueries } from "./queryGenerator";
+import { getLocationFromZip } from "./locationLookup";
 import type { YouthProfileInput } from "./types";
 
 interface SearchResult {
@@ -517,6 +519,45 @@ export async function registerRoutes(
       console.error("Error in analyze-profile-v2:", error);
       return res.status(500).json({
         error: "Failed to analyze profile",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  });
+
+  // Phase 3: Query generation endpoint (v2)
+  app.post("/api/generate-queries-v2", async (req, res) => {
+    const { age, zip, ethnicity, gender, bio } = req.body;
+
+    if (!age || !zip || !bio) {
+      return res.status(400).json({
+        error: "Profile requires age, zip, and bio fields",
+      });
+    }
+
+    const input: YouthProfileInput = {
+      age: Number(age),
+      zip: String(zip),
+      ethnicity: ethnicity || "Not specified",
+      gender: gender || "Not specified",
+      bio: String(bio),
+    };
+
+    try {
+      const location = getLocationFromZip(input.zip);
+      const analysis = await analyzeProfile(input);
+      const queries = await generateAllQueries(input, analysis, location);
+
+      return res.json({
+        input,
+        location,
+        profileCompleteness: analysis.profileCompleteness,
+        queries,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Error in generate-queries-v2:", error);
+      return res.status(500).json({
+        error: "Failed to generate queries",
         details: error instanceof Error ? error.message : "Unknown error",
       });
     }
