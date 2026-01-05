@@ -1,0 +1,76 @@
+Before we move on, let's verify Phase 3 was implemented correctly. Please:
+
+1. Show me the file structure - confirm this file exists:
+   - server/queryGenerator.ts
+
+2. Confirm the new endpoint exists by showing me the route definition for /api/generate-queries-v2
+
+3. Run three tests:
+
+TEST 1 - Sparse profile with ethnicity and gender:
+POST /api/generate-queries-v2
+{
+  "age": 16,
+  "zip": "90011",
+  "ethnicity": "Hispanic/Latino",
+  "gender": "Female",
+  "bio": "I like art and drawing"
+}
+
+TEST 2 - Detailed profile with online preference:
+POST /api/generate-queries-v2
+{
+  "age": 17,
+  "zip": "91402",
+  "ethnicity": "Black/African American",
+  "gender": "Male",
+  "bio": "Client has a strong interest in technology, specifically coding (JavaScript) and 3D modeling. This client is a quiet, self-directed young person who is looking for a structured, academic-focused enrichment activity and is highly motivated to turn their tech skills into a career path. They need an online or hybrid format programming that can accommodate a flexible schedule, and are seeking a mentor with a background in engineering or software development to provide career exposure."
+}
+
+TEST 3 - Different location (San Fernando Valley):
+POST /api/generate-queries-v2
+{
+  "age": 15,
+  "zip": "91331",
+  "ethnicity": "Asian",
+  "gender": "Not specified",
+  "bio": "Interested in music production and wants to learn piano. Shy but creative."
+}
+
+4. For each test, show me:
+   - location.neighborhood (verify ZIP lookup is working)
+   - profileCompleteness
+   - Number of templateQueries
+   - Number of aiGeneratedQueries
+   - totalQueries
+   - The full list of templateQueries
+   - The full list of aiGeneratedQueries
+
+5. Verify these specific checks:
+
+TEST 1 checks:
+   - templateQueries includes a query with "Latino" (ethnicity)
+   - templateQueries includes a query with "young women" (gender)
+   - templateQueries includes "foster youth" or "foster care" queries
+   - templateQueries includes "art" (primary interest)
+   - location.neighborhood is "South Los Angeles"
+   - aiGeneratedQueries count is 5-6 (sparse profile)
+
+TEST 2 checks:
+   - templateQueries includes a query with "Black" (ethnicity)
+   - templateQueries includes a query with "young men" (gender)
+   - templateQueries includes an "online" query (format preference)
+   - location.neighborhood is "Panorama City"
+   - aiGeneratedQueries count is 2-3 (detailed profile)
+
+TEST 3 checks:
+   - templateQueries includes a query with "Asian" (ethnicity)
+   - templateQueries does NOT include a gender-specific query (gender not specified)
+   - location.neighborhood is "Pacoima"
+   - templateQueries includes "music" or "piano" (primary interest)
+
+6. Verify no duplicates:
+   - For Test 1, check that no AI query is nearly identical to a template query
+
+7. Confirm existing endpoints still work:
+   - POST /api/analyze-profile-v2 with { "age": 16, "zip": "90011", "ethnicity": "Hispanic/Latino", "gender": "Male", "bio": "I like sports" }
