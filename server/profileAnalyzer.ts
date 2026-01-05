@@ -31,9 +31,9 @@ Rules:
 - "explicit" contains ONLY what is clearly stated in the bio
 - "inferred" contains reasonable assumptions based on what's stated
 - "combined" merges explicit (priority) with inferred (fills gaps)
-- Profile is "sparse" if bio is under 50 words or mentions only 1-2 interests
-- Profile is "moderate" if bio is 50-150 words with some detail
-- Profile is "detailed" if bio is 150+ words with clear interests, goals, format needs
+- Profile is "sparse" if bio is under 30 words OR only mentions 1-2 basic interests with no other detail
+- Profile is "moderate" if bio is 30-75 words with some detail
+- Profile is "detailed" if bio is 75+ words OR has 3+ of these richness signals: specific interests (3+), format preference stated, goals stated, mentor needs stated, personality described
 - Consider age when inferring appropriate program types
 - Consider ethnicity and gender only for finding culturally relevant programs`;
 
@@ -100,18 +100,44 @@ Youth Profile to Analyze:
 Respond with ONLY a valid JSON object matching the structure above.`;
 }
 
-function calculateCompleteness(bioWords: number, explicitInterestCount: number): "sparse" | "moderate" | "detailed" {
-  if (bioWords <= 50 || explicitInterestCount <= 2) {
-    return "sparse";
-  } else if (bioWords <= 150) {
-    return "moderate";
+interface RichnessSignals {
+  interestCount: number;
+  hasFormatPreference: boolean;
+  hasGoals: boolean;
+  hasMentorNeeds: boolean;
+  hasVibe: boolean;
+}
+
+function calculateCompleteness(
+  bioWords: number,
+  signals: RichnessSignals
+): "sparse" | "moderate" | "detailed" {
+  let richSignalCount = 0;
+  if (signals.interestCount >= 3) richSignalCount++;
+  if (signals.hasFormatPreference) richSignalCount++;
+  if (signals.hasGoals) richSignalCount++;
+  if (signals.hasMentorNeeds) richSignalCount++;
+  if (signals.hasVibe) richSignalCount++;
+
+  if (bioWords >= 75 || richSignalCount >= 3) {
+    return "detailed";
   }
-  return "detailed";
+  if (bioWords < 30 || (signals.interestCount <= 2 && richSignalCount === 0)) {
+    return "sparse";
+  }
+  return "moderate";
 }
 
 function getDefaultProfileAnalysis(input: YouthProfileInput): ProfileAnalysis {
   const bioWords = input.bio.trim().split(/\s+/).filter(w => w.length > 0).length;
-  const completeness = calculateCompleteness(bioWords, 0);
+  const defaultSignals: RichnessSignals = {
+    interestCount: 0,
+    hasFormatPreference: false,
+    hasGoals: false,
+    hasMentorNeeds: false,
+    hasVibe: false,
+  };
+  const completeness = calculateCompleteness(bioWords, defaultSignals);
 
   return {
     explicit: {
@@ -176,8 +202,14 @@ function validateAndNormalizeAnalysis(
     vibe: inferred.vibe,
   };
 
-  const explicitInterestCount = explicit.interests.length;
-  const defaultCompleteness = calculateCompleteness(bioWords, explicitInterestCount);
+  const signals: RichnessSignals = {
+    interestCount: explicit.interests.length,
+    hasFormatPreference: explicit.formatPreference !== null,
+    hasGoals: explicit.goals.length > 0,
+    hasMentorNeeds: explicit.mentorNeeds !== null,
+    hasVibe: inferred.vibe !== "Unknown" && inferred.vibe.length > 0,
+  };
+  const defaultCompleteness = calculateCompleteness(bioWords, signals);
 
   return {
     explicit,
