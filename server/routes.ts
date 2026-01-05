@@ -1,6 +1,8 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { analyzeProfile } from "./profileAnalyzer";
+import type { YouthProfileInput } from "./types";
 
 interface SearchResult {
   title: string;
@@ -467,6 +469,55 @@ export async function registerRoutes(
       return res.status(500).json({ 
         error: "Search failed",
         results: [] 
+      });
+    }
+  });
+
+  // Phase 2: Enhanced profile analysis endpoint (v2)
+  app.post("/api/analyze-profile-v2", async (req, res) => {
+    const { age, zip, ethnicity, gender, bio } = req.body;
+
+    const parsedAge = Number(age);
+    const parsedBio = typeof bio === "string" ? bio.trim() : "";
+
+    if (!Number.isFinite(parsedAge) || parsedAge <= 0) {
+      return res.status(400).json({ 
+        error: "Profile requires a valid numeric age" 
+      });
+    }
+
+    if (!zip) {
+      return res.status(400).json({ 
+        error: "Profile requires a zip code" 
+      });
+    }
+
+    if (!parsedBio || parsedBio.length === 0) {
+      return res.status(400).json({ 
+        error: "Profile requires a non-empty bio" 
+      });
+    }
+
+    const input: YouthProfileInput = {
+      age: parsedAge,
+      zip: String(zip),
+      ethnicity: ethnicity || "Not specified",
+      gender: gender || "Not specified",
+      bio: parsedBio,
+    };
+
+    try {
+      const analysis = await analyzeProfile(input);
+      return res.json({
+        input,
+        analysis,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Error in analyze-profile-v2:", error);
+      return res.status(500).json({
+        error: "Failed to analyze profile",
+        details: error instanceof Error ? error.message : "Unknown error",
       });
     }
   });
