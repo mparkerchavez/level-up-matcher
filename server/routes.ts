@@ -4,6 +4,8 @@ import { storage } from "./storage";
 import { analyzeProfile } from "./profileAnalyzer";
 import { generateAllQueries } from "./queryGenerator";
 import { getLocationFromZip } from "./locationLookup";
+import { executeSearchQueries } from "./searchExecutor";
+import { coarseFilterResults, getTopCandidates } from "./coarseFilter";
 import type { YouthProfileInput } from "./types";
 
 interface SearchResult {
@@ -558,6 +560,68 @@ export async function registerRoutes(
       console.error("Error in generate-queries-v2:", error);
       return res.status(500).json({
         error: "Failed to generate queries",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  });
+
+  app.post("/api/search-and-filter-v2", async (req, res) => {
+    const { age, zip, ethnicity, gender, bio } = req.body;
+
+    if (!age || !zip || !bio) {
+      return res.status(400).json({
+        error: "Profile requires age, zip, and bio fields",
+      });
+    }
+
+    const input: YouthProfileInput = {
+      age: Number(age),
+      zip: String(zip),
+      ethnicity: ethnicity || "Not specified",
+      gender: gender || "Not specified",
+      bio: String(bio),
+    };
+
+    try {
+      const location = getLocationFromZip(input.zip);
+      const analysis = await analyzeProfile(input);
+      const queries = await generateAllQueries(input, analysis, location);
+      const searchResults = await executeSearchQueries(queries);
+      const filterResult = await coarseFilterResults(
+        searchResults.results,
+        input,
+        analysis,
+        location
+      );
+      const topCandidates = getTopCandidates(filterResult.candidates, 15);
+
+      return res.json({
+        input,
+        location,
+        profileCompleteness: analysis.profileCompleteness,
+        queries: {
+          templateCount: queries.templateQueries.length,
+          aiGeneratedCount: queries.aiGeneratedQueries.length,
+          total: queries.totalQueries,
+        },
+        search: {
+          totalResults: searchResults.results.length,
+          queriesRun: searchResults.queriesRun,
+        },
+        filter: {
+          candidatesCount: filterResult.candidateCount,
+          discardedCount: filterResult.discarded.length,
+          diagnosis: filterResult.diagnosis,
+          topCandidatesCount: topCandidates.length,
+        },
+        topCandidates: topCandidates,
+        discardedSample: filterResult.discarded.slice(0, 10),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Error in search-and-filter-v2:", error);
+      return res.status(500).json({
+        error: "Failed to search and filter",
         details: error instanceof Error ? error.message : "Unknown error",
       });
     }
