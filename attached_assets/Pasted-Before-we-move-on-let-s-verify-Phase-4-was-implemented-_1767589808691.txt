@@ -1,0 +1,67 @@
+Before we move on, let's verify Phase 4 was implemented correctly. Please:
+
+1. Show me the file structure - confirm these files exist:
+   - server/searchExecutor.ts
+   - server/coarseFilter.ts
+
+2. Confirm the new endpoint exists by showing me the route definition for /api/search-and-filter-v2
+
+3. Run two tests:
+
+TEST 1 - Moderate profile with interests:
+POST /api/search-and-filter-v2
+{
+  "age": 16,
+  "zip": "90011",
+  "ethnicity": "Hispanic/Latino",
+  "gender": "Female",
+  "bio": "I like art and drawing. I want to learn more about graphic design and maybe become an artist someday."
+}
+
+TEST 2 - Sparse profile:
+POST /api/search-and-filter-v2
+{
+  "age": 15,
+  "zip": "91402",
+  "ethnicity": "Not specified",
+  "gender": "Not specified",
+  "bio": "likes video games"
+}
+
+4. For each test, show me:
+   - location.neighborhood
+   - profileCompleteness
+   - queries.templateCount, queries.aiGeneratedCount, queries.total
+   - search.totalResults (unique URLs found)
+   - search.queriesRun
+   - filter.candidatesCount
+   - filter.discardedCount
+   - filter.diagnosis (if present)
+   - filter.topCandidatesCount
+   - The first 3 topCandidates (show url, title, coarseScore, dominated)
+   - The first 3 discardedSample (show url, reason)
+
+5. Verify these specific checks:
+
+TEST 1 checks:
+   - search.totalResults is > 0 (searches executed successfully)
+   - filter.candidatesCount <= search.totalResults (filtering reduced results)
+   - filter.topCandidatesCount <= 15 (respects max limit)
+   - Each topCandidate has coarseScore between 1-100
+   - Each topCandidate has dominated category (one of: foster-specific, interest-match, known-org, government, location-match, unknown, unfiltered)
+   - discardedSample entries have reason strings
+
+TEST 2 checks:
+   - Still returns results despite sparse profile
+   - filter.diagnosis may be present if few candidates passed
+
+6. Verify prioritization is working:
+   - Look at the topCandidates order
+   - Candidates with dominated="foster-specific" should appear before "interest-match"
+   - Candidates should generally be sorted by coarseScore within same category
+
+7. Verify deduplication is working:
+   - Confirm search.totalResults represents unique URLs (no duplicates)
+
+8. Confirm existing endpoints still work:
+   - POST /api/generate-queries-v2 with { "age": 16, "zip": "90011", "ethnicity": "Hispanic/Latino", "gender": "Female", "bio": "I like sports" }
