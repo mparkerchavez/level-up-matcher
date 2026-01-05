@@ -1,0 +1,54 @@
+Before we move on, let's verify Phase 2 was implemented correctly. Please:
+
+1. Show me the file structure - confirm these files exist:
+   - server/profileAnalyzer.ts
+
+2. Confirm the new endpoint exists by showing me the route definition for /api/analyze-profile-v2
+
+3. Run three tests with different bio complexity levels:
+
+TEST 1 - Sparse bio:
+POST /api/analyze-profile-v2
+{
+  "age": 16,
+  "zip": "90011",
+  "ethnicity": "Hispanic/Latino",
+  "gender": "Male",
+  "bio": "I like video games and computers"
+}
+
+TEST 2 - Moderate bio:
+POST /api/analyze-profile-v2
+{
+  "age": 16,
+  "zip": "90011",
+  "ethnicity": "Hispanic/Latino",
+  "gender": "Female",
+  "bio": "Youth is very bright and highly sociable. Their main interests are Creative Writing (poetry and short stories) and public speaking/debate. They are looking for an activity that allows them to hone their communication skills and connect with peers outside of school."
+}
+
+TEST 3 - Detailed bio:
+POST /api/analyze-profile-v2
+{
+  "age": 17,
+  "zip": "91402",
+  "ethnicity": "Black/African American",
+  "gender": "Male",
+  "bio": "Client has a strong interest in technology, specifically coding (JavaScript) and 3D modeling. This client is a quiet, self-directed young person who is looking for a structured, academic-focused enrichment activity and is highly motivated to turn their tech skills into a career path. They need an online or hybrid format programming that can accommodate a flexible schedule, and are seeking a mentor with a background in engineering or software development to provide career exposure. They are an intelligent, introverted, and dedicated problem-solver."
+}
+
+4. For each test, show me the full response and confirm:
+   - profileCompleteness matches expected (sparse/moderate/detailed)
+   - explicit contains only what was clearly stated
+   - inferred fills in reasonable gaps
+   - combined merges both
+
+5. Test the helper functions:
+   - Import getPrimaryInterest, isOnlineAcceptable, isInPersonAcceptable from profileAnalyzer.ts
+   - Run getPrimaryInterest() on the Test 3 analysis result
+   - Run isOnlineAcceptable() on the Test 3 analysis result
+   - Run isInPersonAcceptable() on the Test 3 analysis result
+
+6. Confirm existing endpoints still work:
+   - POST /api/analyze-bio with { "bio": "I like art" }
+   - POST /api/match
