@@ -1,0 +1,82 @@
+Before we move on, let's verify Phase 7 was implemented correctly. Please:
+
+1. Show me the file structure - confirm these files exist:
+   - server/qualityGate.ts
+   - server/iterationOrchestrator.ts
+
+2. Confirm the new endpoint exists by showing me the route definition for /api/orchestrated-search-v2
+
+3. Run these tests (note: these may take 1-2 minutes each due to the full pipeline):
+
+TEST 1 - Profile that should succeed quickly:
+POST /api/orchestrated-search-v2
+{
+  "age": 16,
+  "zip": "90011",
+  "ethnicity": "Hispanic/Latino",
+  "gender": "Female",
+  "bio": "I like art and drawing. I want to learn more about graphic design and maybe become an artist someday.",
+  "maxCandidatesPerIteration": 10,
+  "maxIterations": 3
+}
+
+TEST 2 - Sparse profile (may trigger iteration):
+POST /api/orchestrated-search-v2
+{
+  "age": 14,
+  "zip": "91331",
+  "ethnicity": "Not specified",
+  "gender": "Not specified",
+  "bio": "likes robots",
+  "maxCandidatesPerIteration": 5,
+  "maxIterations": 3
+}
+
+4. For TEST 1, show me:
+   - status.outcome
+   - metadata.iterationCount
+   - metadata.totalQueriesRun
+   - metadata.totalPagesInspected
+   - metadata.processingTimeMs
+   - metadata.queryBreakdown (templateQueries, aiGeneratedQueries, retryQueries)
+   - results.counts (bestBets, goodOptions, worthExploring, total)
+   - Number of fallbackResources returned
+
+5. For TEST 2, show me:
+   - status.outcome
+   - metadata.iterationCount
+   - metadata.queryBreakdown
+   - results.counts
+   - If status.outcome is "limited-results", show:
+     - status.limitedResultsMessage.headline
+     - status.limitedResultsMessage.diagnosis
+     - status.limitedResultsMessage.suggestions
+     - status.limitedResultsMessage.showEditPrompt
+
+6. Verify these specific checks:
+
+TEST 1 checks:
+   - status.outcome is "success" or "limited-results"
+   - metadata.iterationCount >= 1 and <= 3
+   - metadata.queryBreakdown.templateQueries > 0
+   - metadata.queryBreakdown.aiGeneratedQueries > 0
+   - results.counts.total > 0
+   - fallbackResources has 5 items (or however many are defined)
+
+TEST 2 checks:
+   - metadata.iterationCount >= 1 and <= 3
+   - If iteration occurred (iterationCount > 1):
+     - metadata.queryBreakdown.retryQueries > 0
+   - If status.outcome is "limited-results":
+     - limitedResultsMessage exists with headline, diagnosis, suggestions
+
+7. Verify quality decision logic by checking console logs:
+   - Look for "Quality decision: proceed/iterate/limited-results" in logs
+   - Look for "Generated X retry queries" if iteration occurred
+
+8. Test the fallback resources are always included:
+   - Confirm fallbackResources array exists in both TEST 1 and TEST 2 responses
+   - Each resource should have: name, url, description, type
+
+9. Confirm existing endpoints still work:
+   - POST /api/deep-inspect-v2 with { "age": 16, "zip": "90011", "ethnicity": "Hispanic/Latino", "gender": "Female", "bio": "I like music", "maxCandidates": 5 }
