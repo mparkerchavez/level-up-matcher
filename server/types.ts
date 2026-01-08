@@ -135,6 +135,7 @@ export interface Program {
   matchReasons: string[];
   concerns: string[];
   tier: "best-bet" | "good-option" | "worth-exploring";
+  tierReasons: string[];
   
   // Metadata
   inspectedAt: string;

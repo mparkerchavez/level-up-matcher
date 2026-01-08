@@ -7,6 +7,7 @@ import { getLocationFromZip } from "./locationLookup";
 import { executeSearchQueries } from "./searchExecutor";
 import { coarseFilterResults, getTopCandidates } from "./coarseFilter";
 import { fetchPage, fetchPages, isFirecrawlConfigured, findSignupUrls } from "./firecrawlClient";
+import { deepInspectCandidates, organizeByTier } from "./deepInspector";
 import type { YouthProfileInput } from "./types";
 
 interface SearchResult {
@@ -700,6 +701,84 @@ export async function registerRoutes(
         ? "Firecrawl is configured and ready" 
         : "FIRECRAWL_API_KEY environment variable not set",
     });
+  });
+
+  app.post("/api/deep-inspect-v2", async (req, res) => {
+    const { age, zip, ethnicity, gender, bio, maxCandidates } = req.body;
+
+    if (!age || !zip || !bio) {
+      return res.status(400).json({
+        error: "Profile requires age, zip, and bio fields",
+      });
+    }
+
+    const input: YouthProfileInput = {
+      age: Number(age),
+      zip: String(zip),
+      ethnicity: ethnicity || "Not specified",
+      gender: gender || "Not specified",
+      bio: String(bio),
+    };
+
+    const candidateLimit = Math.min(maxCandidates || 10, 15);
+
+    try {
+      const location = getLocationFromZip(input.zip);
+      const analysis = await analyzeProfile(input);
+      const queries = await generateAllQueries(input, analysis, location);
+      const searchResults = await executeSearchQueries(queries);
+      const filterResult = await coarseFilterResults(
+        searchResults.results,
+        input,
+        analysis,
+        location
+      );
+      const topCandidates = getTopCandidates(filterResult.candidates, candidateLimit);
+
+      const programs = await deepInspectCandidates(
+        topCandidates,
+        input,
+        analysis,
+        location
+      );
+
+      const organized = organizeByTier(programs);
+
+      return res.json({
+        input,
+        location,
+        profileAnalysis: {
+          completeness: analysis.profileCompleteness,
+          interests: analysis.combined.searchInterests,
+          formatPreference: analysis.combined.formatPreference,
+        },
+        pipeline: {
+          queriesRun: queries.totalQueries,
+          searchResults: searchResults.results.length,
+          coarseFiltered: filterResult.candidateCount,
+          deepInspected: topCandidates.length,
+          programsExtracted: programs.length,
+        },
+        results: {
+          bestBets: organized.bestBets,
+          goodOptions: organized.goodOptions,
+          worthExploring: organized.worthExploring,
+          counts: {
+            bestBets: organized.bestBets.length,
+            goodOptions: organized.goodOptions.length,
+            worthExploring: organized.worthExploring.length,
+            total: programs.length,
+          },
+        },
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Error in deep-inspect-v2:", error);
+      return res.status(500).json({
+        error: "Failed to deep inspect",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
   });
 
   return httpServer;
