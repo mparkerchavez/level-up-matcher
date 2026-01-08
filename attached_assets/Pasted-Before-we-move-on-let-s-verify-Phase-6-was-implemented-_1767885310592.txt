@@ -1,0 +1,91 @@
+Before we move on, let's verify Phase 6 was implemented correctly. Please:
+
+1. Show me the file structure - confirm this file exists:
+   - server/deepInspector.ts
+
+2. Confirm the new endpoint exists by showing me the route definition for /api/deep-inspect-v2
+
+3. Run this test (note: this will take 30-60 seconds due to Firecrawl fetching):
+
+TEST 1 - Full pipeline with moderate profile:
+POST /api/deep-inspect-v2
+{
+  "age": 16,
+  "zip": "90011",
+  "ethnicity": "Hispanic/Latino",
+  "gender": "Female",
+  "bio": "I like art and drawing. I want to learn more about graphic design and maybe become an artist someday.",
+  "maxCandidates": 8
+}
+
+4. Show me the full response structure including:
+   - location.neighborhood
+   - profileAnalysis.completeness
+   - profileAnalysis.interests
+   - pipeline.queriesRun
+   - pipeline.searchResults
+   - pipeline.coarseFiltered
+   - pipeline.deepInspected
+   - pipeline.programsExtracted
+   - results.counts (bestBets, goodOptions, worthExploring, total)
+
+5. Show me the FIRST program from results.bestBets (or results.goodOptions if bestBets is empty). Display ALL fields:
+   - id
+   - programName
+   - organization
+   - description
+   - category
+   - eligibility
+   - ages
+   - cost
+   - isFree
+   - format
+   - location
+   - distanceEstimate
+   - signupUrl
+   - sourceUrl
+   - signupMethod
+   - contactEmail
+   - contactPhone
+   - nextSteps
+   - freshnessStatus
+   - freshnessEvidence
+   - applicationDeadline
+   - programDates
+   - matchScore
+   - matchReasons
+   - concerns
+   - tier
+   - tierReasons
+   - inspectedAt
+
+6. Verify these specific checks:
+
+PIPELINE checks:
+   - pipeline.queriesRun > 0 (queries were generated)
+   - pipeline.searchResults > 0 (search returned results)
+   - pipeline.coarseFiltered > 0 (candidates passed filter)
+   - pipeline.deepInspected > 0 (pages were fetched)
+   - pipeline.programsExtracted > 0 (programs were extracted)
+
+PROGRAM checks:
+   - programName is not "Unknown Program" (extraction worked)
+   - description is meaningful (not just snippet)
+   - matchScore is between 1-100
+   - matchReasons is an array with at least 1 item
+   - nextSteps is an array with at least 1 item
+   - freshnessStatus is one of: "active", "likely-active", "uncertain"
+   - tier is one of: "best-bet", "good-option", "worth-exploring"
+   - tierReasons is an array with at least 1 item
+   - sourceUrl matches the original candidate URL
+
+TIER DISTRIBUTION:
+   - Show count in each tier (bestBets, goodOptions, worthExploring)
+   - Verify programs are sorted by matchScore within each tier
+
+7. Check for variety in matchScores:
+   - List the matchScore for each extracted program
+   - Confirm they are not all identical
+
+8. Confirm existing endpoints still work:
+   - POST /api/search-and-filter-v2 with { "age": 16, "zip": "90011", "ethnicity": "Hispanic/Latino", "gender": "Female", "bio": "I like music" }
