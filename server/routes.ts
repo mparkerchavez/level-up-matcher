@@ -9,6 +9,8 @@ import { coarseFilterResults, getTopCandidates } from "./coarseFilter";
 import { fetchPage, fetchPages, isFirecrawlConfigured, findSignupUrls } from "./firecrawlClient";
 import { deepInspectCandidates, organizeByTier } from "./deepInspector";
 import { orchestrateSearch } from "./iterationOrchestrator";
+import { findMatches, transformResultsForFrontend } from "./matchService";
+import { getFallbackResources } from "./fallbackResources";
 import type { YouthProfileInput } from "./types";
 
 interface SearchResult {
@@ -361,8 +363,11 @@ export async function registerRoutes(
     }
   });
 
-  // Agent matching endpoint - matches youth profile to programs
+  // Agent matching endpoint - matches youth profile to programs (DEPRECATED)
   app.post("/api/match", async (req, res) => {
+    res.setHeader("X-Deprecated", "true");
+    res.setHeader("X-Deprecated-Message", "Use /api/match-v2 instead. This endpoint will be removed in a future version.");
+    
     const { age, zip, bio } = req.body;
 
     if (!age || !zip || !bio) {
@@ -835,6 +840,105 @@ export async function registerRoutes(
         details: error instanceof Error ? error.message : "Unknown error",
       });
     }
+  });
+
+  app.post("/api/match-v2", async (req, res) => {
+    const { age, zip, ethnicity, gender, bio } = req.body;
+
+    if (!age || !zip || !bio) {
+      return res.status(400).json({
+        error: "Missing required fields",
+        message: "Profile requires age, zip, and bio fields",
+        requiredFields: ["age", "zip", "bio"],
+        optionalFields: ["ethnicity", "gender"],
+      });
+    }
+
+    const ageNum = Number(age);
+    if (isNaN(ageNum) || ageNum < 10 || ageNum > 26) {
+      return res.status(400).json({
+        error: "Invalid age",
+        message: "Age must be between 10 and 26",
+      });
+    }
+
+    const zipStr = String(zip).trim();
+    if (!/^\d{5}$/.test(zipStr)) {
+      return res.status(400).json({
+        error: "Invalid ZIP code",
+        message: "ZIP code must be 5 digits",
+      });
+    }
+
+    const input: YouthProfileInput = {
+      age: ageNum,
+      zip: zipStr,
+      ethnicity: ethnicity || "Not specified",
+      gender: gender || "Not specified",
+      bio: String(bio).trim(),
+    };
+
+    try {
+      console.log(`\n========================================`);
+      console.log(`Match request: age=${input.age}, zip=${input.zip}`);
+      console.log(`Bio: "${input.bio.substring(0, 100)}${input.bio.length > 100 ? '...' : ''}"`);
+      console.log(`========================================\n`);
+
+      const result = await findMatches(input);
+
+      const transformedResults = transformResultsForFrontend(result.results);
+
+      const response = {
+        input: result.input,
+        location: result.location,
+        profileAnalysis: {
+          interests: result.profileAnalysis.combined.searchInterests,
+          vibe: result.profileAnalysis.combined.vibe,
+          formatPreference: result.profileAnalysis.combined.formatPreference,
+          goals: result.profileAnalysis.combined.goals,
+          profileCompleteness: result.profileAnalysis.profileCompleteness,
+        },
+        results: transformedResults,
+        status: result.status,
+        fallbackResources: result.fallbackResources,
+        metadata: result.metadata,
+      };
+
+      console.log(`\n========================================`);
+      console.log(`Match complete: ${response.results.counts.total} programs found`);
+      console.log(`Best bets: ${response.results.counts.bestBets}, Good options: ${response.results.counts.goodOptions}`);
+      console.log(`Processing time: ${response.metadata.processingTimeMs}ms`);
+      console.log(`========================================\n`);
+
+      return res.json(response);
+    } catch (error) {
+      console.error("Error in match-v2:", error);
+      
+      return res.status(500).json({
+        error: "Search failed",
+        message: error instanceof Error ? error.message : "An unexpected error occurred",
+        fallbackResources: getFallbackResources(),
+        suggestion: "Please try again or use the resources below to find programs directly",
+      });
+    }
+  });
+
+  app.get("/api/health", (req, res) => {
+    res.json({
+      status: "healthy",
+      timestamp: new Date().toISOString(),
+      endpoints: {
+        production: "/api/match-v2",
+        legacy: "/api/match",
+        test: [
+          "/api/analyze-profile-v2",
+          "/api/generate-queries-v2",
+          "/api/search-and-filter-v2",
+          "/api/deep-inspect-v2",
+          "/api/orchestrated-search-v2",
+        ],
+      },
+    });
   });
 
   return httpServer;
