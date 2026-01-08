@@ -1,0 +1,76 @@
+Before we move on, let's verify Phase 5 was implemented correctly. Please:
+
+1. Show me the file structure - confirm this file exists:
+   - server/firecrawlClient.ts
+
+2. Confirm the new endpoints exist by showing me the route definitions for:
+   - GET /api/firecrawl-status
+   - POST /api/test-firecrawl
+
+3. First, check if Firecrawl is configured:
+   GET /api/firecrawl-status
+
+   If it returns configured: false, we need to add the FIRECRAWL_API_KEY environment variable before proceeding.
+
+4. If Firecrawl is configured, run these tests:
+
+TEST 1 - Single URL fetch (nonprofit site):
+POST /api/test-firecrawl
+{
+  "url": "https://www.unitedfriends.org/"
+}
+
+TEST 2 - Single URL fetch (government site):
+POST /api/test-firecrawl
+{
+  "url": "https://dcfs.lacounty.gov/resources/youth-development-services/"
+}
+
+TEST 3 - Multiple URLs fetch:
+POST /api/test-firecrawl
+{
+  "urls": [
+    "https://www.ymcala.org/",
+    "https://www.bgcmla.org/",
+    "https://www.lasfotosproject.org/"
+  ]
+}
+
+5. For each test, show me:
+   - status (success/blocked/failed)
+   - contentLength
+   - contentPreview (first 300 characters)
+   - linksCount
+   - signupUrls (if any found)
+
+6. Verify these specific checks:
+
+TEST 1 checks:
+   - status is "success"
+   - contentLength > 500 (meaningful content extracted)
+   - contentPreview shows readable text (not HTML tags or gibberish)
+   - linksCount > 0
+
+TEST 2 checks:
+   - status is "success" or "blocked" (government sites sometimes block scrapers)
+   - If success, contentLength > 100
+
+TEST 3 checks:
+   - summary.total = 3
+   - summary.success >= 2 (at least 2 of 3 should succeed)
+   - Each result has url, status, contentLength, linksCount
+
+7. Test the findSignupUrls helper:
+   - From TEST 1, check if signupUrls contains any links with "apply", "register", "join", "volunteer", or form service URLs
+
+8. Test error handling - fetch a URL that will likely fail:
+POST /api/test-firecrawl
+{
+  "url": "https://thiswebsitedoesnotexist12345.com/"
+}
+
+   - Should return status: "failed" without crashing
+   - Should have contentLength: 0
+
+9. Confirm existing endpoints still work:
+   - POST /api/search-and-filter-v2 with { "age": 16, "zip": "90011", "ethnicity": "Hispanic/Latino", "gender": "Female", "bio": "I like art" }
