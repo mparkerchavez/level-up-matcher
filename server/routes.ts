@@ -8,6 +8,7 @@ import { executeSearchQueries } from "./searchExecutor";
 import { coarseFilterResults, getTopCandidates } from "./coarseFilter";
 import { fetchPage, fetchPages, isFirecrawlConfigured, findSignupUrls } from "./firecrawlClient";
 import { deepInspectCandidates, organizeByTier } from "./deepInspector";
+import { orchestrateSearch } from "./iterationOrchestrator";
 import type { YouthProfileInput } from "./types";
 
 interface SearchResult {
@@ -776,6 +777,61 @@ export async function registerRoutes(
       console.error("Error in deep-inspect-v2:", error);
       return res.status(500).json({
         error: "Failed to deep inspect",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  });
+
+  app.post("/api/orchestrated-search-v2", async (req, res) => {
+    const { age, zip, ethnicity, gender, bio, maxCandidatesPerIteration, maxIterations } = req.body;
+
+    if (!age || !zip || !bio) {
+      return res.status(400).json({
+        error: "Profile requires age, zip, and bio fields",
+      });
+    }
+
+    const input: YouthProfileInput = {
+      age: Number(age),
+      zip: String(zip),
+      ethnicity: ethnicity || "Not specified",
+      gender: gender || "Not specified",
+      bio: String(bio),
+    };
+
+    try {
+      const location = getLocationFromZip(input.zip);
+      const analysis = await analyzeProfile(input);
+      const queries = await generateAllQueries(input, analysis, location);
+
+      const result = await orchestrateSearch(
+        input,
+        analysis,
+        location,
+        queries,
+        maxCandidatesPerIteration || 10,
+        maxIterations || 3
+      );
+
+      return res.json({
+        input,
+        location,
+        profileAnalysis: {
+          completeness: analysis.profileCompleteness,
+          interests: analysis.combined.searchInterests,
+          formatPreference: analysis.combined.formatPreference,
+          vibe: analysis.combined.vibe,
+        },
+        results: result.results,
+        status: result.status,
+        fallbackResources: result.fallbackResources,
+        metadata: result.metadata,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Error in orchestrated-search-v2:", error);
+      return res.status(500).json({
+        error: "Failed to execute orchestrated search",
         details: error instanceof Error ? error.message : "Unknown error",
       });
     }
