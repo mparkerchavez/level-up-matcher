@@ -1,0 +1,112 @@
+Before we finalize, let's verify Phase 8 was implemented correctly. Please:
+
+1. Show me the file structure - confirm this file exists:
+   - server/matchService.ts
+
+2. Confirm the new endpoints exist by showing me the route definitions for:
+   - POST /api/match-v2
+   - GET /api/health
+
+3. Run these tests:
+
+TEST 1 - Full production request:
+POST /api/match-v2
+{
+  "age": 16,
+  "zip": "90011",
+  "ethnicity": "Hispanic/Latino",
+  "gender": "Female",
+  "bio": "I like art and drawing. I want to learn more about graphic design and maybe become an artist someday."
+}
+
+TEST 2 - Missing required field (should return 400):
+POST /api/match-v2
+{
+  "age": 16,
+  "zip": "90011"
+}
+
+TEST 3 - Invalid age (should return 400):
+POST /api/match-v2
+{
+  "age": 5,
+  "zip": "90011",
+  "bio": "test"
+}
+
+TEST 4 - Invalid ZIP (should return 400):
+POST /api/match-v2
+{
+  "age": 16,
+  "zip": "123",
+  "bio": "test"
+}
+
+TEST 5 - Health check:
+GET /api/health
+
+TEST 6 - Legacy endpoint still works:
+POST /api/match
+{
+  "age": 16,
+  "zip": "90011",
+  "bio": "I like sports"
+}
+
+4. For TEST 1, show me the full response structure:
+   - input (all fields echoed back)
+   - location (neighborhood, city, county, state)
+   - profileAnalysis (interests, vibe, formatPreference, goals, profileCompleteness)
+   - results.counts (bestBets, goodOptions, worthExploring, total)
+   - status.outcome
+   - fallbackResources count
+   - metadata (searchId, processingTimeMs, iterationCount, queryBreakdown)
+
+5. For TEST 1, show me the FIRST program from results.bestBets (or goodOptions if bestBets empty) and verify it has:
+   - id
+   - programName
+   - description
+   - link (THIS IS CRITICAL - must exist for frontend)
+   - signupUrl
+   - sourceUrl
+   - location
+   - matchScore
+   - matchReasons
+   - organization
+   - eligibility
+   - ages
+   - category
+   - isFree
+   - nextSteps
+   - freshnessStatus
+   - tier
+
+6. Verify validation errors:
+
+TEST 2 (missing bio):
+   - HTTP status code is 400
+   - Response has "error" field
+   - Response mentions "bio" in message or requiredFields
+
+TEST 3 (invalid age):
+   - HTTP status code is 400
+   - Response mentions age must be between 10 and 26
+
+TEST 4 (invalid ZIP):
+   - HTTP status code is 400
+   - Response mentions ZIP format
+
+7. Verify health endpoint (TEST 5):
+   - Returns status: "healthy"
+   - Returns timestamp
+   - Lists endpoints including /api/match-v2
+
+8. Verify legacy endpoint (TEST 6):
+   - Returns 200 OK (still works)
+   - Check response headers for X-Deprecated header
+
+9. Verify error handling - simulate an error scenario:
+   - If any test fails gracefully, verify fallbackResources are included in error response
+
+10. Final compatibility check - for the first program in TEST 1:
+    - Confirm link = signupUrl (if signupUrl exists) OR link = sourceUrl (if signupUrl is null)
