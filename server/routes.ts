@@ -6,6 +6,7 @@ import { generateAllQueries } from "./queryGenerator";
 import { getLocationFromZip } from "./locationLookup";
 import { executeSearchQueries } from "./searchExecutor";
 import { coarseFilterResults, getTopCandidates } from "./coarseFilter";
+import { fetchPage, fetchPages, isFirecrawlConfigured, findSignupUrls } from "./firecrawlClient";
 import type { YouthProfileInput } from "./types";
 
 interface SearchResult {
@@ -625,6 +626,80 @@ export async function registerRoutes(
         details: error instanceof Error ? error.message : "Unknown error",
       });
     }
+  });
+
+  app.post("/api/test-firecrawl", async (req, res) => {
+    const { url, urls } = req.body;
+
+    if (!isFirecrawlConfigured()) {
+      return res.status(500).json({
+        error: "Firecrawl not configured",
+        message: "Please add FIRECRAWL_API_KEY to environment variables",
+      });
+    }
+
+    try {
+      if (url && typeof url === "string") {
+        console.log(`Testing Firecrawl with single URL: ${url}`);
+        const result = await fetchPage(url);
+        
+        const signupUrls = result.links ? findSignupUrls(result.links, url) : [];
+
+        return res.json({
+          result: {
+            url: result.url,
+            status: result.status,
+            contentLength: result.content?.length || 0,
+            contentPreview: result.content?.substring(0, 500) || null,
+            linksCount: result.links?.length || 0,
+            signupUrls: signupUrls,
+            fetchedAt: result.fetchedAt,
+          },
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      if (urls && Array.isArray(urls)) {
+        console.log(`Testing Firecrawl with ${urls.length} URLs`);
+        const results = await fetchPages(urls, 2, 500);
+
+        return res.json({
+          results: results.map(r => ({
+            url: r.url,
+            status: r.status,
+            contentLength: r.content?.length || 0,
+            linksCount: r.links?.length || 0,
+            fetchedAt: r.fetchedAt,
+          })),
+          summary: {
+            total: results.length,
+            success: results.filter(r => r.status === "success").length,
+            blocked: results.filter(r => r.status === "blocked").length,
+            failed: results.filter(r => r.status === "failed").length,
+          },
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      return res.status(400).json({
+        error: "Please provide 'url' (string) or 'urls' (array)",
+      });
+    } catch (error) {
+      console.error("Error in test-firecrawl:", error);
+      return res.status(500).json({
+        error: "Firecrawl test failed",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  });
+
+  app.get("/api/firecrawl-status", (req, res) => {
+    res.json({
+      configured: isFirecrawlConfigured(),
+      message: isFirecrawlConfigured() 
+        ? "Firecrawl is configured and ready" 
+        : "FIRECRAWL_API_KEY environment variable not set",
+    });
   });
 
   return httpServer;
