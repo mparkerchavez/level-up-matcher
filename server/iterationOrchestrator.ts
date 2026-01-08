@@ -47,6 +47,7 @@ export async function orchestrateSearch(
   let iterationCount = 0;
   let lastCoarseFilterResult: CoarseFilterResult | null = null;
   let lastDiagnosis: QualityDiagnosis | null = null;
+  let totalRetryQueriesRun = 0;
 
   const templateQueries = [...initialQueries.templateQueries];
   const aiQueries = [...initialQueries.aiGeneratedQueries];
@@ -65,10 +66,29 @@ export async function orchestrateSearch(
 
     if (queriesToRun.length === 0) {
       console.log("No queries to run, ending iteration");
+      if (lastCoarseFilterResult) {
+        const assessment = assessQuality(allPrograms);
+        lastDiagnosis = diagnoseQualityIssues(
+          assessment,
+          lastCoarseFilterResult,
+          allPrograms,
+          location
+        );
+      } else {
+        lastDiagnosis = {
+          primaryIssue: "No new search angles available",
+          details: "Unable to generate additional unique search queries",
+          retryStrategy: "broaden-search",
+        };
+      }
       break;
     }
 
     allQueriesRun.push(...queriesToRun);
+    
+    if (iterationCount > 1) {
+      totalRetryQueriesRun += queriesToRun.length;
+    }
 
     const searchResults = await executeSearchQueries({
       templateQueries: iterationCount === 1 ? templateQueries : [],
@@ -146,7 +166,16 @@ export async function orchestrateSearch(
   const organized = organizeByTier(allPrograms);
 
   const finalAssessment = assessQuality(allPrograms);
-  const hasGoodResults = finalAssessment.bestBetsCount >= 1 || finalAssessment.goodOptionsCount >= 2;
+  const totalGood = finalAssessment.bestBetsCount + finalAssessment.goodOptionsCount;
+  const hasGoodResults = totalGood >= 3;
+
+  if (!lastDiagnosis && !hasGoodResults) {
+    lastDiagnosis = {
+      primaryIssue: "Limited programs found matching this profile",
+      details: `Found ${totalGood} quality matches out of ${allPrograms.length} total programs`,
+      retryStrategy: "broaden-search",
+    };
+  }
 
   let status: SearchStatus;
   if (allPrograms.length === 0) {
@@ -166,7 +195,12 @@ export async function orchestrateSearch(
       outcome: "limited-results",
       limitedResultsMessage: lastDiagnosis
         ? buildLimitedResultsMessage(lastDiagnosis, finalAssessment, location, analysis)
-        : undefined,
+        : {
+            headline: "We found fewer matches than expected",
+            diagnosis: "The combination of interests, age, and location has few matching programs",
+            suggestions: ["Add more details about their interests", "Consider online programs"],
+            showEditPrompt: true,
+          },
     };
   } else {
     status = { outcome: "success" };
@@ -182,7 +216,7 @@ export async function orchestrateSearch(
     queryBreakdown: {
       templateQueries: templateQueries.length,
       aiGeneratedQueries: aiQueries.length,
-      retryQueries: allQueriesRun.length - templateQueries.length - aiQueries.length,
+      retryQueries: totalRetryQueriesRun,
     },
   };
 

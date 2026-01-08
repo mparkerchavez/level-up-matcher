@@ -40,12 +40,13 @@ export function makeQualityDecision(
   maxIterations: number = 3
 ): QualityDecision {
   const { bestBetsCount, goodOptionsCount } = assessment;
+  const totalGood = bestBetsCount + goodOptionsCount;
 
   if (bestBetsCount >= 3) {
     return "proceed";
   }
 
-  if (bestBetsCount >= 1 && (bestBetsCount + goodOptionsCount) >= 3) {
+  if (bestBetsCount >= 1 && totalGood >= 3) {
     return "proceed";
   }
 
@@ -54,18 +55,14 @@ export function makeQualityDecision(
   }
 
   if (iterationCount >= maxIterations) {
-    return "limited-results";
+    return totalGood >= 3 ? "proceed" : "limited-results";
   }
 
-  if ((bestBetsCount + goodOptionsCount) < 2) {
+  if (totalGood < 3) {
     return "iterate";
   }
 
-  if (iterationCount < maxIterations - 1) {
-    return "iterate";
-  }
-
-  return "limited-results";
+  return "proceed";
 }
 
 export interface QualityDiagnosis {
