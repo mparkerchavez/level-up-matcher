@@ -1,0 +1,774 @@
+## Phase 7: Quality Gate & Iteration
+
+**Goal:** Evaluate results quality and trigger retry searches if insufficient matches are found.
+
+---
+
+### What Currently Exists
+
+- Full pipeline from profile → queries → search → filter → deep inspect → programs
+- Programs organized by tier (bestBets, goodOptions, worthExploring)
+- No retry logic yet when results are insufficient
+
+---
+
+### What To Build in Phase 7
+
+**1. Quality assessor** — Evaluate if results meet minimum thresholds
+
+**2. Diagnosis generator** — Explain why results were limited
+
+**3. Retry query generator** — Create targeted follow-up queries based on diagnosis
+
+**4. Iteration orchestrator** — Coordinate retry attempts with limits
+
+**5. Limited results message builder** — Create user-facing message with suggestions
+
+---
+
+### Files to Create/Modify
+
+**File 1: `server/qualityGate.ts`** (new file)
+
+```typescript
+import type {
+  Program,
+  YouthProfileInput,
+  ProfileAnalysis,
+  LocationContext,
+  CoarseFilterResult,
+  QualityAssessment,
+  LimitedResultsMessage,
+  GeneratedQueries,
+} from "./types";
+
+// ============================================
+// QUALITY ASSESSMENT
+// ============================================
+
+export function assessQuality(programs: Program[]): QualityAssessment {
+  const bestBets = programs.filter(p => p.tier === "best-bet");
+  const goodOptions = programs.filter(p => p.tier === "good-option");
+  const worthExploring = programs.filter(p => p.tier === "worth-exploring");
+
+  const scores = programs.map(p => p.matchScore);
+  const averageScore = scores.length > 0 
+    ? scores.reduce((a, b) => a + b, 0) / scores.length 
+    : 0;
+
+  return {
+    bestBetsCount: bestBets.length,
+    goodOptionsCount: goodOptions.length,
+    worthExploringCount: worthExploring.length,
+    totalQualified: programs.length,
+    averageMatchScore: Math.round(averageScore),
+    freshnessBreakdown: {
+      active: programs.filter(p => p.freshnessStatus === "active").length,
+      likelyActive: programs.filter(p => p.freshnessStatus === "likely-active").length,
+      uncertain: programs.filter(p => p.freshnessStatus === "uncertain").length,
+    },
+  };
+}
+
+export type QualityDecision = "proceed" | "iterate" | "limited-results";
+
+export function makeQualityDecision(
+  assessment: QualityAssessment,
+  iterationCount: number,
+  maxIterations: number = 3
+): QualityDecision {
+  const { bestBetsCount, goodOptionsCount, totalQualified } = assessment;
+
+  // Excellent: 3+ best bets
+  if (bestBetsCount >= 3) {
+    return "proceed";
+  }
+
+  // Acceptable: 1+ best bet AND 3+ total good options
+  if (bestBetsCount >= 1 && (bestBetsCount + goodOptionsCount) >= 3) {
+    return "proceed";
+  }
+
+  // Marginal but acceptable: 0 best bets but 3+ good options
+  if (bestBetsCount === 0 && goodOptionsCount >= 3) {
+    return "proceed";
+  }
+
+  // At max iterations - return what we have
+  if (iterationCount >= maxIterations) {
+    return "limited-results";
+  }
+
+  // Insufficient - try again
+  if ((bestBetsCount + goodOptionsCount) < 2) {
+    return "iterate";
+  }
+
+  // Borderline - one more try if we haven't maxed out
+  if (iterationCount < maxIterations - 1) {
+    return "iterate";
+  }
+
+  return "limited-results";
+}
+
+// ============================================
+// DIAGNOSIS
+// ============================================
+
+export interface QualityDiagnosis {
+  primaryIssue: string;
+  details: string;
+  retryStrategy: string;
+}
+
+export function diagnoseQualityIssues(
+  assessment: QualityAssessment,
+  coarseFilterResult: CoarseFilterResult,
+  programs: Program[],
+  location: LocationContext
+): QualityDiagnosis {
+  const { candidateCount, discarded, diagnosis: coarseDiagnosis } = coarseFilterResult;
+
+  // Check if problem was at coarse filter stage
+  if (candidateCount < 8 && discarded.length > candidateCount * 2) {
+    // Most results were filtered out
+    const reasons = categorizeDiscardReasons(discarded);
+    const topReason = Object.entries(reasons).sort((a, b) => b[1] - a[1])[0];
+
+    if (topReason) {
+      return {
+        primaryIssue: `Most search results were ${topReason[0]}`,
+        details: `${topReason[1]} out of ${discarded.length} discarded results were ${topReason[0]}`,
+        retryStrategy: getRetryStrategyForReason(topReason[0]),
+      };
+    }
+  }
+
+  // Check if problem was low match scores
+  if (assessment.averageMatchScore < 50) {
+    return {
+      primaryIssue: "Programs found don't closely match the youth's interests",
+      details: `Average match score was ${assessment.averageMatchScore}/100`,
+      retryStrategy: "broaden-interests",
+    };
+  }
+
+  // Check if problem was freshness
+  if (assessment.freshnessBreakdown.uncertain > assessment.freshnessBreakdown.active + assessment.freshnessBreakdown.likelyActive) {
+    return {
+      primaryIssue: "Many programs have uncertain availability",
+      details: `${assessment.freshnessBreakdown.uncertain} programs couldn't be confirmed as currently active`,
+      retryStrategy: "target-known-orgs",
+    };
+  }
+
+  // Check if problem was lack of signup URLs
+  const withSignup = programs.filter(p => p.signupUrl).length;
+  if (withSignup < programs.length * 0.3) {
+    return {
+      primaryIssue: "Few programs have clear signup information",
+      details: `Only ${withSignup} out of ${programs.length} programs have direct application links`,
+      retryStrategy: "search-applications",
+    };
+  }
+
+  // Check location-specific issues
+  if (programs.every(p => p.format === "online" || !p.location?.includes(location.neighborhood))) {
+    return {
+      primaryIssue: `Few programs found in ${location.neighborhood}`,
+      details: "Most programs are either online or in other areas",
+      retryStrategy: "expand-location",
+    };
+  }
+
+  // Default diagnosis
+  return {
+    primaryIssue: "Limited programs found matching this profile",
+    details: "The combination of interests, age, and location has few matching programs",
+    retryStrategy: "broaden-search",
+  };
+}
+
+function categorizeDiscardReasons(discarded: Array<{ url: string; reason: string }>): Record<string, number> {
+  const categories: Record<string, number> = {};
+
+  for (const d of discarded) {
+    const reason = d.reason.toLowerCase();
+    let category = "other";
+
+    if (reason.includes("news") || reason.includes("article") || reason.includes("blog")) {
+      category = "news articles";
+    } else if (reason.includes("paid") || reason.includes("commercial") || reason.includes("fee")) {
+      category = "paid services";
+    } else if (reason.includes("age") || reason.includes("adult") || reason.includes("child")) {
+      category = "wrong age group";
+    } else if (reason.includes("location") || reason.includes("state") || reason.includes("city")) {
+      category = "wrong location";
+    } else if (reason.includes("listicle") || reason.includes("top 10") || reason.includes("best")) {
+      category = "listicles";
+    }
+
+    categories[category] = (categories[category] || 0) + 1;
+  }
+
+  return categories;
+}
+
+function getRetryStrategyForReason(reason: string): string {
+  switch (reason) {
+    case "news articles":
+      return "target-org-sites";
+    case "paid services":
+      return "add-free-nonprofit";
+    case "wrong age group":
+      return "adjust-age-terms";
+    case "wrong location":
+      return "expand-location";
+    case "listicles":
+      return "target-org-sites";
+    default:
+      return "broaden-search";
+  }
+}
+
+// ============================================
+// RETRY QUERY GENERATION
+// ============================================
+
+export async function generateRetryQueries(
+  diagnosis: QualityDiagnosis,
+  input: YouthProfileInput,
+  analysis: ProfileAnalysis,
+  location: LocationContext,
+  previousQueries: string[]
+): Promise<string[]> {
+  const strategy = diagnosis.retryStrategy;
+  const queries: string[] = [];
+
+  const { neighborhood, city, county, state } = location;
+  const interests = analysis.combined.searchInterests;
+  const primaryInterest = interests[0] || "youth development";
+
+  switch (strategy) {
+    case "target-org-sites":
+      // Search specific organization sites directly
+      queries.push(`site:ymca.org youth programs ${city}`);
+      queries.push(`site:bgca.org programs ${city}`);
+      queries.push(`"foster youth" programs ${county} county site:.org`);
+      queries.push(`free ${primaryInterest} nonprofit ${city}`);
+      break;
+
+    case "add-free-nonprofit":
+      // Emphasize free/nonprofit more strongly
+      queries.push(`free ${primaryInterest} programs teens ${city} nonprofit`);
+      queries.push(`no cost ${primaryInterest} youth ${county}`);
+      queries.push(`scholarship ${primaryInterest} programs high school ${city}`);
+      queries.push(`${primaryInterest} programs foster youth free`);
+      break;
+
+    case "adjust-age-terms":
+      // Try different age terminology
+      queries.push(`${primaryInterest} programs high school students ${city}`);
+      queries.push(`${primaryInterest} teens 14-18 ${city} free`);
+      queries.push(`${primaryInterest} youth programs ages ${input.age - 1}-${input.age + 2} ${city}`);
+      break;
+
+    case "expand-location":
+      // Expand geographic scope
+      queries.push(`free ${primaryInterest} programs ${city}`);
+      queries.push(`${primaryInterest} youth programs ${county} county`);
+      queries.push(`online ${primaryInterest} programs teens free`);
+      queries.push(`virtual ${primaryInterest} programs youth California`);
+      for (const adjacent of location.adjacentNeighborhoods.slice(0, 2)) {
+        queries.push(`free ${primaryInterest} programs ${adjacent} ${city}`);
+      }
+      break;
+
+    case "broaden-interests":
+      // Try related/broader interests
+      const relatedInterests = getRelatedInterests(primaryInterest);
+      for (const related of relatedInterests.slice(0, 3)) {
+        queries.push(`free ${related} programs teens ${city}`);
+      }
+      queries.push(`youth enrichment programs ${neighborhood} ${city}`);
+      queries.push(`after school programs teens ${city} free`);
+      break;
+
+    case "target-known-orgs":
+      // Search known active organizations
+      queries.push(`YMCA ${city} teen programs`);
+      queries.push(`Boys and Girls Club ${city} programs`);
+      queries.push(`${city} parks recreation youth programs`);
+      queries.push(`${county} library teen programs`);
+      break;
+
+    case "search-applications":
+      // Look for application pages directly
+      queries.push(`${primaryInterest} program application youth ${city}`);
+      queries.push(`register ${primaryInterest} program teens ${city}`);
+      queries.push(`sign up youth ${primaryInterest} ${city} free`);
+      break;
+
+    default:
+      // General broadening
+      queries.push(`youth programs ${city} free`);
+      queries.push(`teen activities ${county} county`);
+      queries.push(`foster youth resources ${city}`);
+      queries.push(`free programs teenagers ${city}`);
+      break;
+  }
+
+  // Filter out queries too similar to previous ones
+  const newQueries = queries.filter(q => {
+    const qLower = q.toLowerCase();
+    return !previousQueries.some(prev => {
+      const prevLower = prev.toLowerCase();
+      return qLower === prevLower || similarity(qLower, prevLower) > 0.7;
+    });
+  });
+
+  return newQueries.slice(0, 5); // Max 5 retry queries
+}
+
+function getRelatedInterests(interest: string): string[] {
+  const relatedMap: Record<string, string[]> = {
+    "art": ["creative arts", "visual arts", "design", "drawing", "painting"],
+    "music": ["performing arts", "band", "choir", "instruments", "audio production"],
+    "technology": ["coding", "computers", "STEM", "robotics", "digital skills"],
+    "coding": ["technology", "programming", "computer science", "web development", "STEM"],
+    "sports": ["athletics", "fitness", "recreation", "team sports", "physical activity"],
+    "writing": ["creative writing", "journalism", "communications", "storytelling", "poetry"],
+    "gaming": ["esports", "game design", "technology", "digital media", "computers"],
+  };
+
+  const key = interest.toLowerCase();
+  for (const [k, v] of Object.entries(relatedMap)) {
+    if (key.includes(k)) return v;
+  }
+
+  return ["youth development", "enrichment", "skill building", "mentorship"];
+}
+
+function similarity(a: string, b: string): number {
+  const wordsA = new Set(a.split(/\s+/));
+  const wordsB = new Set(b.split(/\s+/));
+  const intersection = [...wordsA].filter(w => wordsB.has(w)).length;
+  const union = new Set([...wordsA, ...wordsB]).size;
+  return intersection / union;
+}
+
+// ============================================
+// LIMITED RESULTS MESSAGE
+// ============================================
+
+export function buildLimitedResultsMessage(
+  diagnosis: QualityDiagnosis,
+  assessment: QualityAssessment,
+  location: LocationContext,
+  analysis: ProfileAnalysis
+): LimitedResultsMessage {
+  const suggestions: string[] = [];
+
+  // Build suggestions based on diagnosis
+  switch (diagnosis.retryStrategy) {
+    case "expand-location":
+      suggestions.push("Mention if they're open to online or virtual programs");
+      suggestions.push(`Add nearby areas they can travel to (e.g., "${location.adjacentNeighborhoods[0] || 'downtown'}")`);
+      break;
+
+    case "broaden-interests":
+      suggestions.push("Broaden their interests - what related activities might they enjoy?");
+      suggestions.push("Add more details about what they're hoping to get from a program");
+      break;
+
+    case "add-free-nonprofit":
+      suggestions.push("We found mostly paid programs - try specifying 'looking for free programs'");
+      break;
+
+    case "adjust-age-terms":
+      suggestions.push(`Confirm the age is correct (${analysis.combined.searchInterests[0]} programs for this age may be limited)`);
+      break;
+
+    default:
+      suggestions.push("Add more details about their interests and goals");
+      suggestions.push("Mention if they're open to online programs");
+      break;
+  }
+
+  // Always add these if not already suggested
+  if (!suggestions.some(s => s.includes("online"))) {
+    suggestions.push("Mention if they're open to online programs");
+  }
+
+  return {
+    headline: "We found fewer matches than expected",
+    diagnosis: diagnosis.primaryIssue,
+    suggestions: suggestions.slice(0, 3), // Max 3 suggestions
+    showEditPrompt: true,
+  };
+}
+```
+
+---
+
+**File 2: `server/iterationOrchestrator.ts`** (new file)
+
+```typescript
+import type {
+  YouthProfileInput,
+  ProfileAnalysis,
+  LocationContext,
+  Program,
+  CoarseFilterResult,
+  SearchResult,
+  ResultsTiered,
+  SearchStatus,
+  SearchMetadata,
+  FallbackResource,
+  IterationContext,
+} from "./types";
+import { executeSearchQueries } from "./searchExecutor";
+import { coarseFilterResults, getTopCandidates } from "./coarseFilter";
+import { deepInspectCandidates, organizeByTier } from "./deepInspector";
+import {
+  assessQuality,
+  makeQualityDecision,
+  diagnoseQualityIssues,
+  generateRetryQueries,
+  buildLimitedResultsMessage,
+  QualityDiagnosis,
+} from "./qualityGate";
+import { getFallbackResources } from "./fallbackResources";
+
+export interface OrchestrationResult {
+  results: ResultsTiered;
+  status: SearchStatus;
+  fallbackResources: FallbackResource[];
+  metadata: SearchMetadata;
+}
+
+export async function orchestrateSearch(
+  input: YouthProfileInput,
+  analysis: ProfileAnalysis,
+  location: LocationContext,
+  initialQueries: { templateQueries: string[]; aiGeneratedQueries: string[] },
+  maxCandidatesPerIteration: number = 10,
+  maxIterations: number = 3
+): Promise<OrchestrationResult> {
+  const startTime = Date.now();
+  const searchId = `search-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
+
+  let allPrograms: Program[] = [];
+  let allQueriesRun: string[] = [];
+  let totalPagesInspected = 0;
+  let iterationCount = 0;
+  let lastCoarseFilterResult: CoarseFilterResult | null = null;
+  let lastDiagnosis: QualityDiagnosis | null = null;
+
+  // Track queries
+  const templateQueries = [...initialQueries.templateQueries];
+  const aiQueries = [...initialQueries.aiGeneratedQueries];
+  let retryQueries: string[] = [];
+
+  // Iteration loop
+  while (iterationCount < maxIterations) {
+    iterationCount++;
+    console.log(`\n=== Iteration ${iterationCount}/${maxIterations} ===`);
+
+    // Determine which queries to run this iteration
+    let queriesToRun: string[];
+    if (iterationCount === 1) {
+      queriesToRun = [...templateQueries, ...aiQueries];
+    } else {
+      queriesToRun = retryQueries;
+    }
+
+    if (queriesToRun.length === 0) {
+      console.log("No queries to run, ending iteration");
+      break;
+    }
+
+    allQueriesRun.push(...queriesToRun);
+
+    // Execute searches
+    const searchResults = await executeSearchQueries({
+      templateQueries: iterationCount === 1 ? templateQueries : [],
+      aiGeneratedQueries: iterationCount === 1 ? aiQueries : queriesToRun,
+      totalQueries: queriesToRun.length,
+    });
+
+    // Coarse filter
+    lastCoarseFilterResult = await coarseFilterResults(
+      searchResults.results,
+      input,
+      analysis,
+      location
+    );
+
+    // Get top candidates (exclude URLs we've already inspected)
+    const inspectedUrls = new Set(allPrograms.map(p => p.sourceUrl));
+    const newCandidates = lastCoarseFilterResult.candidates.filter(
+      c => !inspectedUrls.has(c.url)
+    );
+    const topCandidates = getTopCandidates(newCandidates, maxCandidatesPerIteration);
+
+    console.log(`New candidates to inspect: ${topCandidates.length}`);
+
+    if (topCandidates.length === 0) {
+      console.log("No new candidates, checking if we should retry");
+    } else {
+      // Deep inspect
+      const newPrograms = await deepInspectCandidates(
+        topCandidates,
+        input,
+        analysis,
+        location
+      );
+
+      totalPagesInspected += topCandidates.length;
+      allPrograms.push(...newPrograms);
+      console.log(`Programs extracted this iteration: ${newPrograms.length}`);
+    }
+
+    // Assess quality
+    const assessment = assessQuality(allPrograms);
+    const decision = makeQualityDecision(assessment, iterationCount, maxIterations);
+
+    console.log(`Quality decision: ${decision} (bestBets: ${assessment.bestBetsCount}, goodOptions: ${assessment.goodOptionsCount})`);
+
+    if (decision === "proceed") {
+      // We have enough good results
+      break;
+    }
+
+    if (decision === "limited-results") {
+      // Max iterations or marginal results - return what we have
+      lastDiagnosis = diagnoseQualityIssues(
+        assessment,
+        lastCoarseFilterResult,
+        allPrograms,
+        location
+      );
+      break;
+    }
+
+    // decision === "iterate" - generate retry queries
+    lastDiagnosis = diagnoseQualityIssues(
+      assessment,
+      lastCoarseFilterResult,
+      allPrograms,
+      location
+    );
+
+    retryQueries = await generateRetryQueries(
+      lastDiagnosis,
+      input,
+      analysis,
+      location,
+      allQueriesRun
+    );
+
+    console.log(`Generated ${retryQueries.length} retry queries for next iteration`);
+  }
+
+  // Organize final results
+  const organized = organizeByTier(allPrograms);
+
+  // Determine final status
+  const finalAssessment = assessQuality(allPrograms);
+  const hasGoodResults = finalAssessment.bestBetsCount >= 1 || finalAssessment.goodOptionsCount >= 2;
+
+  let status: SearchStatus;
+  if (allPrograms.length === 0) {
+    status = {
+      outcome: "no-results",
+      limitedResultsMessage: lastDiagnosis
+        ? buildLimitedResultsMessage(lastDiagnosis, finalAssessment, location, analysis)
+        : {
+            headline: "No programs found",
+            diagnosis: "We couldn't find any programs matching this profile",
+            suggestions: ["Try broadening the interests", "Consider online programs"],
+            showEditPrompt: true,
+          },
+    };
+  } else if (!hasGoodResults) {
+    status = {
+      outcome: "limited-results",
+      limitedResultsMessage: lastDiagnosis
+        ? buildLimitedResultsMessage(lastDiagnosis, finalAssessment, location, analysis)
+        : undefined,
+    };
+  } else {
+    status = { outcome: "success" };
+  }
+
+  // Build metadata
+  const metadata: SearchMetadata = {
+    searchId,
+    timestamp: new Date().toISOString(),
+    processingTimeMs: Date.now() - startTime,
+    iterationCount,
+    totalQueriesRun: allQueriesRun.length,
+    totalPagesInspected,
+    queryBreakdown: {
+      templateQueries: templateQueries.length,
+      aiGeneratedQueries: aiQueries.length,
+      retryQueries: allQueriesRun.length - templateQueries.length - aiQueries.length,
+    },
+  };
+
+  return {
+    results: {
+      bestBets: organized.bestBets,
+      goodOptions: organized.goodOptions,
+      worthExploring: organized.worthExploring,
+      counts: {
+        bestBets: organized.bestBets.length,
+        goodOptions: organized.goodOptions.length,
+        worthExploring: organized.worthExploring.length,
+        total: allPrograms.length,
+      },
+    },
+    status,
+    fallbackResources: getFallbackResources(),
+    metadata,
+  };
+}
+```
+
+---
+
+**File 3: `server/routes.ts`** (modify existing)
+
+Add a test endpoint for the full orchestrated search:
+
+```typescript
+// Add these imports at the top
+import { orchestrateSearch } from "./iterationOrchestrator";
+
+// Add this new test endpoint
+app.post("/api/orchestrated-search-v2", async (req, res) => {
+  const { age, zip, ethnicity, gender, bio, maxCandidatesPerIteration, maxIterations } = req.body;
+
+  if (!age || !zip || !bio) {
+    return res.status(400).json({
+      error: "Profile requires age, zip, and bio fields",
+    });
+  }
+
+  const input: YouthProfileInput = {
+    age: Number(age),
+    zip: String(zip),
+    ethnicity: ethnicity || "Not specified",
+    gender: gender || "Not specified",
+    bio: String(bio),
+  };
+
+  try {
+    // Get location context
+    const location = getLocationFromZip(input.zip);
+
+    // Analyze profile
+    const analysis = await analyzeProfile(input);
+
+    // Generate initial queries
+    const queries = await generateAllQueries(input, analysis, location);
+
+    // Run orchestrated search with iteration
+    const result = await orchestrateSearch(
+      input,
+      analysis,
+      location,
+      queries,
+      maxCandidatesPerIteration || 10,
+      maxIterations || 3
+    );
+
+    return res.json({
+      input,
+      location,
+      profileAnalysis: {
+        completeness: analysis.profileCompleteness,
+        interests: analysis.combined.searchInterests,
+        formatPreference: analysis.combined.formatPreference,
+        goals: analysis.combined.goals,
+      },
+      results: result.results,
+      status: result.status,
+      fallbackResources: result.fallbackResources,
+      metadata: result.metadata,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error("Error in orchestrated-search-v2:", error);
+    return res.status(500).json({
+      error: "Failed to complete search",
+      details: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+});
+```
+
+---
+
+### How to Test Phase 7
+
+**Test 1: Profile that should succeed on first iteration**
+```json
+POST /api/orchestrated-search-v2
+{
+  "age": 16,
+  "zip": "90011",
+  "ethnicity": "Hispanic/Latino",
+  "gender": "Female",
+  "bio": "I like art and drawing. I want to learn more about graphic design and maybe become an artist someday.",
+  "maxCandidatesPerIteration": 10,
+  "maxIterations": 3
+}
+```
+
+Expected:
+- `status.outcome`: "success"
+- `metadata.iterationCount`: 1 (no retries needed)
+- `results.counts.total`: 5-10 programs
+
+**Test 2: Sparse profile that may need iteration**
+```json
+POST /api/orchestrated-search-v2
+{
+  "age": 14,
+  "zip": "91331",
+  "ethnicity": "Not specified",
+  "gender": "Not specified",
+  "bio": "likes robots",
+  "maxCandidatesPerIteration": 5,
+  "maxIterations": 3
+}
+```
+
+Expected:
+- May trigger iteration if first pass insufficient
+- `metadata.iterationCount`: 1-3
+- `metadata.queryBreakdown.retryQueries`: > 0 if iteration occurred
+
+**Test 3: Check limited results handling**
+- If `status.outcome` is "limited-results", verify:
+  - `status.limitedResultsMessage.headline` exists
+  - `status.limitedResultsMessage.suggestions` has 1-3 items
+  - `status.limitedResultsMessage.showEditPrompt` is true
+
+---
+
+### Success Criteria for Phase 7
+
+- [ ] New `/api/orchestrated-search-v2` endpoint works
+- [ ] `metadata.iterationCount` reflects actual iterations run
+- [ ] `metadata.queryBreakdown` shows template, AI, and retry query counts
+- [ ] `status.outcome` is one of: "success", "limited-results", "no-results"
+- [ ] When outcome is "limited-results", message with suggestions is included
+- [ ] `fallbackResources` always included in response
+- [ ] Retry queries are generated when quality is insufficient
+- [ ] Iteration stops when quality thresholds met or max iterations reached
+- [ ] Existing endpoints still work
+
