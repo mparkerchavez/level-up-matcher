@@ -1,0 +1,340 @@
+## Phase 8: Final API & Integration
+
+**Goal:** Create the production-ready endpoint that replaces the current `/api/match`, ensuring the frontend can consume the new response format.
+
+---
+
+### What Currently Exists
+
+- Full orchestrated pipeline working via `/api/orchestrated-search-v2`
+- Original `/api/match` endpoint still in place
+- Frontend expecting specific fields (from our earlier discussion)
+
+---
+
+### What To Build in Phase 8
+
+**1. Production endpoint** — Create `/api/match-v2` that returns the complete `MatchResponse` type
+
+**2. Response transformation** — Ensure output matches exactly what frontend expects
+
+**3. Error handling** — Graceful handling of all failure modes
+
+**4. Deprecation path** — Keep old `/api/match` working but mark as deprecated
+
+---
+
+### Files to Create/Modify
+
+**File 1: `server/matchService.ts`** (new file)
+
+```typescript
+import type {
+  YouthProfileInput,
+  ProfileAnalysis,
+  LocationContext,
+  MatchResponse,
+  Program,
+} from "./types";
+import { getLocationFromZip } from "./locationLookup";
+import { analyzeProfile } from "./profileAnalyzer";
+import { generateAllQueries } from "./queryGenerator";
+import { orchestrateSearch } from "./iterationOrchestrator";
+
+export interface MatchOptions {
+  maxCandidatesPerIteration?: number;
+  maxIterations?: number;
+}
+
+const DEFAULT_OPTIONS: MatchOptions = {
+  maxCandidatesPerIteration: 10,
+  maxIterations: 3,
+};
+
+export async function findMatches(
+  input: YouthProfileInput,
+  options: MatchOptions = {}
+): Promise<MatchResponse> {
+  const opts = { ...DEFAULT_OPTIONS, ...options };
+
+  // Step 1: Get location context
+  const location = getLocationFromZip(input.zip);
+
+  // Step 2: Analyze profile
+  const profileAnalysis = await analyzeProfile(input);
+
+  // Step 3: Generate initial queries
+  const queries = await generateAllQueries(input, profileAnalysis, location);
+
+  // Step 4: Run orchestrated search with iteration
+  const searchResult = await orchestrateSearch(
+    input,
+    profileAnalysis,
+    location,
+    queries,
+    opts.maxCandidatesPerIteration,
+    opts.maxIterations
+  );
+
+  // Step 5: Build final response
+  return {
+    input,
+    location,
+    profileAnalysis,
+    results: searchResult.results,
+    status: searchResult.status,
+    fallbackResources: searchResult.fallbackResources,
+    metadata: searchResult.metadata,
+  };
+}
+
+// Helper to transform Program to frontend-expected format (if needed)
+export function transformProgramForFrontend(program: Program): Program & { link: string } {
+  return {
+    ...program,
+    // Frontend expects 'link' for the primary action button
+    link: program.signupUrl || program.sourceUrl,
+  };
+}
+
+// Transform all programs in results
+export function transformResultsForFrontend(results: MatchResponse["results"]): MatchResponse["results"] & {
+  bestBets: (Program & { link: string })[];
+  goodOptions: (Program & { link: string })[];
+  worthExploring: (Program & { link: string })[];
+} {
+  return {
+    bestBets: results.bestBets.map(transformProgramForFrontend),
+    goodOptions: results.goodOptions.map(transformProgramForFrontend),
+    worthExploring: results.worthExploring.map(transformProgramForFrontend),
+    counts: results.counts,
+  };
+}
+```
+
+---
+
+**File 2: `server/routes.ts`** (modify existing)
+
+Add the production endpoint and update for frontend compatibility:
+
+```typescript
+// Add these imports at the top
+import { findMatches, transformResultsForFrontend } from "./matchService";
+
+// Add the production-ready endpoint
+app.post("/api/match-v2", async (req, res) => {
+  const { age, zip, ethnicity, gender, bio } = req.body;
+
+  // Validation
+  if (!age || !zip || !bio) {
+    return res.status(400).json({
+      error: "Missing required fields",
+      message: "Profile requires age, zip, and bio fields",
+      requiredFields: ["age", "zip", "bio"],
+      optionalFields: ["ethnicity", "gender"],
+    });
+  }
+
+  // Validate age is reasonable
+  const ageNum = Number(age);
+  if (isNaN(ageNum) || ageNum < 10 || ageNum > 26) {
+    return res.status(400).json({
+      error: "Invalid age",
+      message: "Age must be between 10 and 26",
+    });
+  }
+
+  // Validate ZIP format (basic check)
+  const zipStr = String(zip).trim();
+  if (!/^\d{5}$/.test(zipStr)) {
+    return res.status(400).json({
+      error: "Invalid ZIP code",
+      message: "ZIP code must be 5 digits",
+    });
+  }
+
+  const input: YouthProfileInput = {
+    age: ageNum,
+    zip: zipStr,
+    ethnicity: ethnicity || "Not specified",
+    gender: gender || "Not specified",
+    bio: String(bio).trim(),
+  };
+
+  try {
+    console.log(`\n========================================`);
+    console.log(`Match request: age=${input.age}, zip=${input.zip}`);
+    console.log(`Bio: "${input.bio.substring(0, 100)}${input.bio.length > 100 ? '...' : ''}"`);
+    console.log(`========================================\n`);
+
+    const result = await findMatches(input);
+
+    // Transform results for frontend compatibility
+    const transformedResults = transformResultsForFrontend(result.results);
+
+    // Build frontend-compatible response
+    const response = {
+      // Echo input
+      input: result.input,
+      
+      // Location context
+      location: result.location,
+      
+      // Profile analysis (simplified for frontend)
+      profileAnalysis: {
+        interests: result.profileAnalysis.combined.searchInterests,
+        vibe: result.profileAnalysis.combined.vibe,
+        formatPreference: result.profileAnalysis.combined.formatPreference,
+        goals: result.profileAnalysis.combined.goals,
+        profileCompleteness: result.profileAnalysis.profileCompleteness,
+      },
+      
+      // Results with 'link' field added for frontend
+      results: transformedResults,
+      
+      // Status
+      status: result.status,
+      
+      // Fallback resources
+      fallbackResources: result.fallbackResources,
+      
+      // Metadata
+      metadata: result.metadata,
+    };
+
+    console.log(`\n========================================`);
+    console.log(`Match complete: ${response.results.counts.total} programs found`);
+    console.log(`Best bets: ${response.results.counts.bestBets}, Good options: ${response.results.counts.goodOptions}`);
+    console.log(`Processing time: ${response.metadata.processingTimeMs}ms`);
+    console.log(`========================================\n`);
+
+    return res.json(response);
+  } catch (error) {
+    console.error("Error in match-v2:", error);
+    
+    // Return graceful error with fallback resources
+    const { getFallbackResources } = await import("./fallbackResources");
+    
+    return res.status(500).json({
+      error: "Search failed",
+      message: error instanceof Error ? error.message : "An unexpected error occurred",
+      fallbackResources: getFallbackResources(),
+      suggestion: "Please try again or use the resources below to find programs directly",
+    });
+  }
+});
+
+// Add a simple health check endpoint
+app.get("/api/health", (req, res) => {
+  res.json({
+    status: "healthy",
+    timestamp: new Date().toISOString(),
+    endpoints: {
+      production: "/api/match-v2",
+      legacy: "/api/match",
+      test: [
+        "/api/analyze-profile-v2",
+        "/api/generate-queries-v2",
+        "/api/search-and-filter-v2",
+        "/api/deep-inspect-v2",
+        "/api/orchestrated-search-v2",
+      ],
+    },
+  });
+});
+
+// Mark old endpoint as deprecated (but keep working)
+// Add a deprecation header to the existing /api/match endpoint
+// Find the existing app.post("/api/match", ...) and add this at the start of the handler:
+// res.setHeader("X-Deprecated", "Use /api/match-v2 instead");
+```
+
+---
+
+**File 3: Update the existing `/api/match` endpoint** (modify in routes.ts)
+
+Find the existing `/api/match` endpoint and add a deprecation header:
+
+```typescript
+// Modify the existing /api/match endpoint to add deprecation notice
+// At the very start of the handler, add:
+res.setHeader("X-Deprecated", "true");
+res.setHeader("X-Deprecated-Message", "Use /api/match-v2 instead. This endpoint will be removed in a future version.");
+
+// The rest of the existing handler stays the same
+```
+
+---
+
+### How to Test Phase 8
+
+**Test 1: Production endpoint with full profile**
+```json
+POST /api/match-v2
+{
+  "age": 16,
+  "zip": "90011",
+  "ethnicity": "Hispanic/Latino",
+  "gender": "Female",
+  "bio": "I like art and drawing. I want to learn more about graphic design and maybe become an artist someday."
+}
+```
+
+Expected:
+- Returns complete response with all fields
+- Each program has `link` field (signupUrl or sourceUrl)
+- `profileAnalysis` is simplified (interests, vibe, formatPreference, goals)
+- `status`, `fallbackResources`, `metadata` all present
+
+**Test 2: Validation errors**
+```json
+POST /api/match-v2
+{
+  "age": 16,
+  "zip": "90011"
+}
+```
+
+Expected:
+- 400 error with clear message about missing `bio` field
+
+**Test 3: Invalid age**
+```json
+POST /api/match-v2
+{
+  "age": 5,
+  "zip": "90011",
+  "bio": "test"
+}
+```
+
+Expected:
+- 400 error with message "Age must be between 10 and 26"
+
+**Test 4: Health check**
+```
+GET /api/health
+```
+
+Expected:
+- Returns status, timestamp, and list of endpoints
+
+**Test 5: Verify frontend compatibility**
+From Test 1 results, verify first program has all frontend-required fields:
+- `id`, `programName`, `description`, `link`
+- `location`, `matchScore`, `matchReasons`
+- `organization`, `eligibility`, `ages`, `category`, `isFree`
+
+---
+
+### Success Criteria for Phase 8
+
+- [ ] `/api/match-v2` endpoint works
+- [ ] Input validation returns helpful error messages
+- [ ] Each program has `link` field for frontend
+- [ ] `profileAnalysis` is simplified for frontend consumption
+- [ ] Error responses include `fallbackResources`
+- [ ] `/api/health` endpoint works
+- [ ] Legacy `/api/match` still works (with deprecation header)
+- [ ] All test endpoints still work
