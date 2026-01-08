@@ -1,0 +1,407 @@
+## Phase 5: Firecrawl Integration
+
+**Goal:** Add the ability to fetch and parse full web page content using Firecrawl, enabling deep inspection of program pages.
+
+---
+
+### What Currently Exists
+
+- Coarse-filtered candidates with URLs, titles, snippets
+- No ability to fetch full page content yet
+
+---
+
+### What To Build in Phase 5
+
+**1. Firecrawl client** — Wrapper to call Firecrawl API and get clean page content
+
+**2. Batch fetching** — Fetch multiple pages efficiently with rate limiting
+
+**3. Error handling** — Gracefully handle blocked pages, timeouts, failed fetches
+
+---
+
+### Prerequisites
+
+**Firecrawl API Key Required**
+
+Replit will need to:
+1. Sign up at https://www.firecrawl.dev/
+2. Get an API key
+3. Add it as an environment variable: `FIRECRAWL_API_KEY`
+
+---
+
+### Files to Create/Modify
+
+**File 1: `server/firecrawlClient.ts`** (new file)
+
+```typescript
+import type { FetchedPage } from "./types";
+
+const FIRECRAWL_API_URL = "https://api.firecrawl.dev/v1/scrape";
+
+// Helper to add delay between API calls
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+export async function fetchPage(url: string): Promise<FetchedPage> {
+  const apiKey = process.env.FIRECRAWL_API_KEY;
+
+  if (!apiKey) {
+    console.error("FIRECRAWL_API_KEY not found");
+    return {
+      url,
+      status: "failed",
+      content: null,
+      links: [],
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+
+  try {
+    const response = await fetch(FIRECRAWL_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        url: url,
+        formats: ["markdown"],
+        onlyMainContent: true,
+        waitFor: 2000,  // Wait for JS to render
+        timeout: 30000, // 30 second timeout
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error(`Firecrawl error for ${url}: ${response.status} - ${errorText}`);
+      return {
+        url,
+        status: "failed",
+        content: null,
+        links: [],
+        fetchedAt: new Date().toISOString(),
+      };
+    }
+
+    const data = await response.json();
+
+    if (!data.success) {
+      console.error(`Firecrawl failed for ${url}:`, data.error);
+      return {
+        url,
+        status: "failed",
+        content: null,
+        links: [],
+        fetchedAt: new Date().toISOString(),
+      };
+    }
+
+    // Extract content and links from response
+    const markdown = data.data?.markdown || "";
+    const links = data.data?.links || [];
+
+    // Check if we got meaningful content
+    if (markdown.length < 100) {
+      console.warn(`Firecrawl returned minimal content for ${url}`);
+      return {
+        url,
+        status: "blocked",
+        content: markdown || null,
+        links: links,
+        fetchedAt: new Date().toISOString(),
+      };
+    }
+
+    return {
+      url,
+      status: "success",
+      content: markdown,
+      links: links,
+      fetchedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    console.error(`Error fetching ${url}:`, error);
+    return {
+      url,
+      status: "failed",
+      content: null,
+      links: [],
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+}
+
+export async function fetchPages(
+  urls: string[],
+  maxConcurrent: number = 3,
+  delayMs: number = 500
+): Promise<FetchedPage[]> {
+  const results: FetchedPage[] = [];
+
+  // Process in batches to respect rate limits
+  for (let i = 0; i < urls.length; i += maxConcurrent) {
+    const batch = urls.slice(i, i + maxConcurrent);
+    
+    console.log(`Fetching batch ${Math.floor(i / maxConcurrent) + 1}/${Math.ceil(urls.length / maxConcurrent)}: ${batch.length} pages`);
+
+    // Fetch batch concurrently
+    const batchPromises = batch.map(url => fetchPage(url));
+    const batchResults = await Promise.all(batchPromises);
+    
+    results.push(...batchResults);
+
+    // Delay before next batch (except for last batch)
+    if (i + maxConcurrent < urls.length) {
+      await delay(delayMs);
+    }
+  }
+
+  // Log summary
+  const successful = results.filter(r => r.status === "success").length;
+  const failed = results.filter(r => r.status === "failed").length;
+  const blocked = results.filter(r => r.status === "blocked").length;
+
+  console.log(`Fetch complete: ${successful} success, ${blocked} blocked, ${failed} failed out of ${urls.length} total`);
+
+  return results;
+}
+
+// Helper to check if Firecrawl is configured
+export function isFirecrawlConfigured(): boolean {
+  return !!process.env.FIRECRAWL_API_KEY;
+}
+
+// Extract potential signup URLs from page links
+export function findSignupUrls(links: string[], baseUrl: string): string[] {
+  const signupPatterns = [
+    /apply/i,
+    /register/i,
+    /signup/i,
+    /sign-up/i,
+    /enroll/i,
+    /enrollment/i,
+    /join/i,
+    /application/i,
+    /get-started/i,
+    /getstarted/i,
+  ];
+
+  const formPatterns = [
+    /forms\.google\.com/i,
+    /typeform\.com/i,
+    /jotform\.com/i,
+    /surveymonkey\.com/i,
+    /airtable\.com\/shr/i,
+  ];
+
+  const potentialUrls: string[] = [];
+
+  for (const link of links) {
+    // Check for form services
+    for (const pattern of formPatterns) {
+      if (pattern.test(link)) {
+        potentialUrls.push(link);
+        break;
+      }
+    }
+
+    // Check for signup-like paths
+    for (const pattern of signupPatterns) {
+      if (pattern.test(link)) {
+        potentialUrls.push(link);
+        break;
+      }
+    }
+  }
+
+  // Deduplicate and return
+  return [...new Set(potentialUrls)];
+}
+
+// Truncate content if too long (to fit in Gemini context)
+export function truncateContent(content: string, maxLength: number = 15000): string {
+  if (content.length <= maxLength) {
+    return content;
+  }
+
+  // Try to truncate at a paragraph break
+  const truncated = content.substring(0, maxLength);
+  const lastParagraph = truncated.lastIndexOf("\n\n");
+  
+  if (lastParagraph > maxLength * 0.8) {
+    return truncated.substring(0, lastParagraph) + "\n\n[Content truncated...]";
+  }
+
+  return truncated + "\n\n[Content truncated...]";
+}
+```
+
+---
+
+**File 2: `server/routes.ts`** (modify existing)
+
+Add a test endpoint for Firecrawl:
+
+```typescript
+// Add these imports at the top
+import { fetchPage, fetchPages, isFirecrawlConfigured, findSignupUrls } from "./firecrawlClient";
+
+// Add this new test endpoint
+app.post("/api/test-firecrawl", async (req, res) => {
+  const { url, urls } = req.body;
+
+  // Check if Firecrawl is configured
+  if (!isFirecrawlConfigured()) {
+    return res.status(500).json({
+      error: "Firecrawl not configured",
+      message: "Please add FIRECRAWL_API_KEY to environment variables",
+    });
+  }
+
+  try {
+    // Single URL test
+    if (url && typeof url === "string") {
+      console.log(`Testing Firecrawl with single URL: ${url}`);
+      const result = await fetchPage(url);
+      
+      const signupUrls = result.links ? findSignupUrls(result.links, url) : [];
+
+      return res.json({
+        result: {
+          url: result.url,
+          status: result.status,
+          contentLength: result.content?.length || 0,
+          contentPreview: result.content?.substring(0, 500) || null,
+          linksCount: result.links?.length || 0,
+          signupUrls: signupUrls,
+          fetchedAt: result.fetchedAt,
+        },
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    // Multiple URLs test
+    if (urls && Array.isArray(urls)) {
+      console.log(`Testing Firecrawl with ${urls.length} URLs`);
+      const results = await fetchPages(urls, 2, 500);
+
+      return res.json({
+        results: results.map(r => ({
+          url: r.url,
+          status: r.status,
+          contentLength: r.content?.length || 0,
+          linksCount: r.links?.length || 0,
+          fetchedAt: r.fetchedAt,
+        })),
+        summary: {
+          total: results.length,
+          success: results.filter(r => r.status === "success").length,
+          blocked: results.filter(r => r.status === "blocked").length,
+          failed: results.filter(r => r.status === "failed").length,
+        },
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    return res.status(400).json({
+      error: "Please provide 'url' (string) or 'urls' (array)",
+    });
+  } catch (error) {
+    console.error("Error in test-firecrawl:", error);
+    return res.status(500).json({
+      error: "Firecrawl test failed",
+      details: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+});
+
+// Add endpoint to check Firecrawl status
+app.get("/api/firecrawl-status", (req, res) => {
+  res.json({
+    configured: isFirecrawlConfigured(),
+    message: isFirecrawlConfigured() 
+      ? "Firecrawl is configured and ready" 
+      : "FIRECRAWL_API_KEY environment variable not set",
+  });
+});
+```
+
+---
+
+### How to Test Phase 5
+
+**First, verify Firecrawl is configured:**
+```
+GET /api/firecrawl-status
+```
+
+Expected: `{ "configured": true, "message": "Firecrawl is configured and ready" }`
+
+If not configured, Replit needs to add the `FIRECRAWL_API_KEY` environment variable.
+
+---
+
+**Test 1: Single URL fetch**
+```json
+POST /api/test-firecrawl
+{
+  "url": "https://www.lasfotosproject.org/"
+}
+```
+
+Expected:
+- `status`: "success"
+- `contentLength`: > 500 (meaningful content)
+- `contentPreview`: Shows page content in markdown
+- `linksCount`: > 0
+- `signupUrls`: May contain apply/register links if found
+
+---
+
+**Test 2: Multiple URLs fetch**
+```json
+POST /api/test-firecrawl
+{
+  "urls": [
+    "https://www.ymcala.org/",
+    "https://www.bgcmla.org/",
+    "https://www.unitedfriends.org/"
+  ]
+}
+```
+
+Expected:
+- `summary.total`: 3
+- `summary.success`: 2-3 (most should succeed)
+- Each result shows status and content length
+
+---
+
+**Test 3: Signup URL detection**
+```json
+POST /api/test-firecrawl
+{
+  "url": "https://www.unitedfriends.org/"
+}
+```
+
+Expected:
+- `signupUrls`: May contain links with "apply", "register", "join" etc.
+
+---
+
+### Success Criteria for Phase 5
+
+- [ ] `/api/firecrawl-status` returns `configured: true`
+- [ ] Single URL fetch returns content with `status: "success"`
+- [ ] `contentLength` > 100 for successful fetches
+- [ ] `contentPreview` shows readable markdown content
+- [ ] Multiple URL fetch processes all URLs
+- [ ] Failed/blocked pages handled gracefully (don't crash)
+- [ ] `findSignupUrls` extracts relevant links when present
+- [ ] Existing endpoints still work
