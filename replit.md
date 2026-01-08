@@ -38,8 +38,20 @@ Preferred communication style: Simple, everyday language.
 
 ### API Design
 - REST endpoints under `/api` prefix
+- **Production Endpoint**: `/api/match-v2` - POST endpoint for full youth program matching (uses matchService orchestration)
+- **Legacy Endpoint**: `/api/match` - Deprecated, returns X-Deprecated header
+- `/api/health` - GET endpoint for health check and available endpoints
 - `/api/analyze-bio` - POST endpoint for Gemini AI bio analysis
+- Test endpoints: `/api/analyze-profile-v2`, `/api/generate-queries-v2`, `/api/search-and-filter-v2`, `/api/deep-inspect-v2`, `/api/orchestrated-search-v2`
 - Request/response logging middleware for debugging
+
+### Match Service Architecture (server/matchService.ts)
+- `findMatches(input, options)` - Main orchestration function that:
+  1. Gets location context from ZIP code
+  2. Analyzes profile with Gemini AI
+  3. Generates search queries
+  4. Runs orchestrated search with quality iterations
+- `transformResultsForFrontend(results)` - Adds `link` field to all programs for frontend use
 
 ## External Dependencies
 
