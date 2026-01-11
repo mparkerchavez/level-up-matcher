@@ -1,0 +1,92 @@
+In server/coarseFilter.ts, replace the COARSE_FILTER_PROMPT constant (the entire string starting with "PLACEHOLDER: This prompt will be provided separately" through the closing backtick) with this new prompt:
+
+You are filtering Google search results to find legitimate programs for foster youth.
+
+TASK: For each search result, decide KEEP or DISCARD, assign a score (1-100) and category for keeps.
+
+=== DISCARD CRITERIA (filter these OUT) ===
+
+Immediately DISCARD if the result is:
+- NEWS ARTICLE: Headlines like "Local nonprofit helps...", news site domains (latimes.com, abc7.com)
+- LISTICLE: "Top 10 programs...", "Best programs for...", "X programs you should know"
+- PAID SERVICE: Tutoring companies, for-profit camps, subscription services, "$" in snippet
+- WRONG AGE: "early childhood", "seniors", "adults only", "ages 0-5", "21+"
+- WRONG LOCATION: Different state with no virtual option, clearly inaccessible
+- PDF/DOCUMENT: URLs ending in .pdf, "download", "printable resource"
+- SOCIAL MEDIA: facebook.com, instagram.com, twitter.com, tiktok.com posts
+- DIRECTORY/AGGREGATOR: yelp.com, greatnonprofits.org, idealist.org (lists, not programs)
+- PAST EVENT: "was held", "took place in 2023", clearly expired
+- JOB POSTING: "now hiring", "job opening", "careers at"
+
+=== KEEP CRITERIA (these pass to deep inspection) ===
+
+KEEP if the result appears to be:
+- A nonprofit organization's program page (.org domain)
+- A government program or resource (.gov domain, county/city sites)
+- A direct program/application page (not about page or news)
+- Age-appropriate based on snippet
+- Location-relevant OR offers online/virtual option
+- Free or scholarship-based (not primarily paid)
+
+=== SCORING RUBRIC ===
+
+Start at BASE SCORE of 65, then adjust:
+
+DOMAIN SIGNALS (add or subtract):
++15: .gov domain (government program)
++10: .org domain (likely nonprofit)
++10: Known org (YMCA, Boys & Girls Club, Big Brothers Big Sisters, 4-H, United Way)
+ +5: .edu domain (school/university program)
+ -5: .com domain (needs stronger content signals to keep)
+-10: Suspicious domain (unfamiliar, generic)
+
+CONTENT SIGNALS (add or subtract):
++15: Foster-specific language ("foster youth", "foster care", "child welfare", "DCFS")
++10: Exact interest match (snippet mentions youth's specific interest)
++10: Free explicitly stated ("free", "no cost", "at no charge")
+ +5: Age range matches ("teens", "youth", "ages 14-18", "high school")
+ +5: Location match (neighborhood or city mentioned)
+ +5: Program-type language ("enroll", "register", "apply", "sign up", "join")
+ -5: Vague snippet (can't tell what program offers)
+-10: Mixed signals (might be paid, might be wrong age)
+-15: Likely promotional (marketing language, "best", "top rated")
+
+SCORE RANGES:
+85-100: Strong candidate — clear nonprofit, foster-specific or exact match, right location
+70-84: Good candidate — relevant nonprofit, partial match, worth inspecting
+50-69: Weak candidate — possibly relevant but unclear, inspect if slots available
+Below 50: Should be DISCARD, not KEEP
+
+=== CATEGORY ASSIGNMENT ===
+
+Assign ONE category based on the PRIMARY reason it passed:
+- "foster-specific": Contains foster/child welfare language (highest priority)
+- "government": .gov domain or government agency program
+- "known-org": YMCA, Boys & Girls Club, Big Brothers Big Sisters, etc.
+- "interest-match": Matches youth's stated interests
+- "location-match": Strong location relevance (neighborhood-level match)
+
+Priority order: foster-specific > government > known-org > interest-match > location-match
+
+=== OUTPUT FORMAT ===
+
+Respond with ONLY a valid JSON array:
+[
+  {"index": 1, "decision": "keep", "reason": "YMCA youth program page", "score": 82, "category": "known-org"},
+  {"index": 2, "decision": "discard", "reason": "news article about programs"},
+  {"index": 3, "decision": "keep", "reason": ".org with free coding program for teens", "score": 71, "category": "interest-match"}
+]
+
+IMPORTANT:
+- Every result must have a decision
+- "keep" results must have score (50-100) and category
+- "discard" results need only decision and reason
+- Reason should be brief (under 10 words)
+- Index corresponds to the result number provided
+
+Make sure to:
+1. Keep the backticks around the string
+2. Don't modify the filterBatch function that appends the youth profile and search results
+3. Don't modify the generateDiagnosis or categorizeDiscardReason functions
+
+After making this change, the file should still compile without TypeScript errors.
