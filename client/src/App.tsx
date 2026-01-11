@@ -310,80 +310,117 @@ function LevelUpMatcher() {
   const [searchLogs, setSearchLogs] = useState([]);
 
   // --- MAIN SEARCH FUNCTION ---
-  // Sends profile to backend /api/match endpoint for AI-powered matching
+  // Sends profile to backend /api/match-v2 endpoint for full multi-phase AI-powered matching
   const [isLoading, setIsLoading] = useState(false);
+  const [fallbackResources, setFallbackResources] = useState([]);
   
   const runHybridSearch = async () => {
     setStep('searching');
     setIsLoading(true);
     setSearchLogs([
-      "Connecting to matching engine...",
-      "Sending profile to AI agent..."
+      "Connecting to multi-phase matching engine...",
+      "Phase 1: Analyzing profile with AI..."
     ]);
 
-    // Add progressive log updates
+    // Progressive log updates reflecting the actual multi-phase process
+    const phaseMessages = [
+      "Phase 2: Generating search queries (template + AI)...",
+      "Phase 3: Executing searches across multiple sources...",
+      "Phase 4: Coarse filtering (FREE, NON-PROFIT, LOCAL)...",
+      "Phase 5: Deep inspection with web scraping...",
+      "Phase 6: Quality assessment and iteration...",
+      "Organizing results by match quality...",
+      "Calculating final match scores..."
+    ];
+    let messageIndex = 0;
+    let intervalCleared = false;
+
     const logInterval = setInterval(() => {
-      setSearchLogs(prev => {
-        if (prev.length < 6) {
-          const additionalLogs = [
-            "Analyzing bio for latent interests...",
-            "Identifying personality traits...",
-            "Searching vetted program database...",
-            "Calculating match scores..."
-          ];
-          const nextLog = additionalLogs[prev.length - 2];
-          if (nextLog) return [...prev, nextLog];
-        }
-        return prev;
-      });
-    }, 800);
+      if (!intervalCleared && messageIndex < phaseMessages.length) {
+        setSearchLogs(prev => [...prev, phaseMessages[messageIndex]]);
+        messageIndex++;
+      }
+    }, 15000); // 15-second intervals for the full 2-3 minute process
+    
+    const clearLogInterval = () => {
+      if (!intervalCleared) {
+        intervalCleared = true;
+        clearInterval(logInterval);
+      }
+    };
 
     try {
-      const response = await fetch('/api/match', {
+      const response = await fetch('/api/match-v2', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          age: profile.age,
+          age: Number(profile.age),
           zip: profile.zip,
-          ethnicity: profile.ethnicity,
-          gender: profile.gender,
+          ethnicity: profile.ethnicity || 'Not specified',
+          gender: profile.gender || 'Not specified',
           bio: profile.bio
         })
       });
 
       if (!response.ok) {
-        throw new Error(`API request failed: ${response.status}`);
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || `API request failed: ${response.status}`);
       }
 
       const data = await response.json();
       
-      // Update state with server response
-      setAiAnalysis(data.aiAnalysis || { interests: [], vibe: "Neutral" });
-      setMatches(data.matches || []);
-      setWebResults(data.webResults || []);
+      // Map v2 response to state
+      const profileAnalysis = data.profileAnalysis || {};
+      setAiAnalysis({
+        interests: profileAnalysis.interests || [],
+        vibe: profileAnalysis.vibe || "Neutral",
+        goals: profileAnalysis.goals || [],
+        formatPreference: profileAnalysis.formatPreference || "any",
+        profileCompleteness: profileAnalysis.profileCompleteness || "sparse"
+      });
       
+      // Flatten tiered results into matches array for display
+      const results = data.results || {};
+      const allMatches = [
+        ...(results.bestBets || []).map(p => ({ ...p, tier: 'best-bet' })),
+        ...(results.goodOptions || []).map(p => ({ ...p, tier: 'good-option' })),
+        ...(results.worthExploring || []).map(p => ({ ...p, tier: 'worth-exploring' }))
+      ];
+      setMatches(allMatches);
+      
+      // Store fallback resources
+      setFallbackResources(data.fallbackResources || []);
+      setWebResults([]); // Clear old web results
+      
+      const counts = results.counts || {};
       setSearchLogs(prev => [
         ...prev,
-        `AI identified interests: ${data.aiAnalysis?.interests?.join(', ') || 'General'}`,
-        `Found ${data.matches?.length || 0} program matches`,
-        `Found ${data.webResults?.length || 0} web results`
-      ]);
+        `AI identified interests: ${profileAnalysis.interests?.join(', ') || 'General'}`,
+        `Found ${counts.bestBets || 0} Best Bets`,
+        `Found ${counts.goodOptions || 0} Good Options`,
+        `Found ${counts.worthExploring || 0} Worth Exploring`,
+        `Total: ${counts.total || allMatches.length} vetted programs`,
+        data.metadata?.processingTimeMs ? `Completed in ${Math.round(data.metadata.processingTimeMs / 1000)}s` : ''
+      ].filter(Boolean));
       
       setStep('results');
     } catch (error) {
-      console.error("Error in hybrid search:", error);
+      console.error("Error in multi-phase search:", error);
+      clearLogInterval(); // Stop logging immediately on error BEFORE async fallback
       setSearchLogs(prev => [...prev, "Error connecting to server. Using local fallback..."]);
       
       // Fallback to local matching if API fails
       const fallbackData = { interests: [], vibe: "Neutral" };
       setAiAnalysis(fallbackData);
-      finishSearch(fallbackData);
-    } finally {
-      clearInterval(logInterval);
-      setIsLoading(false);
+      setIsLoading(false); // Set loading false before async fallback
+      await finishSearch(fallbackData);
+      return; // Exit early, don't hit finally
     }
+    
+    clearLogInterval();
+    setIsLoading(false);
   };
 
   const finishSearch = async (analysisData) => {
@@ -427,17 +464,21 @@ function LevelUpMatcher() {
 
   // CSV Export
   const downloadCSV = () => {
-    const headers = ["Program Name", "Category", "Match Score", "Why It Fits", "Link"];
+    const headers = ["Program Name", "Organization", "Category", "Match Score", "Tier", "Match Reasons", "Description", "Eligibility", "Link"];
     const rows = matches.map(m => [
-      m.name, 
-      m.category, 
-      `${m.score}%`, 
-      m.reasons.join('; '), 
-      m.link
+      m.name || m.programName || '', 
+      m.organization || '',
+      m.category || '', 
+      `${m.matchScore || m.score || 0}%`, 
+      m.tier || '',
+      (m.matchReasons || m.reasons || []).join('; '),
+      m.description || '',
+      m.eligibility || '',
+      m.link || m.signupUrl || m.sourceUrl || ''
     ]);
     
     const csvContent = "data:text/csv;charset=utf-8," 
-      + [headers.join(','), ...rows.map(e => e.map(cell => `"${cell}"`).join(','))].join('\n');
+      + [headers.join(','), ...rows.map(e => e.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))].join('\n');
       
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
@@ -582,7 +623,7 @@ function LevelUpMatcher() {
             <div className="p-4 border-b border-slate-100 bg-slate-50">
               <div className="flex justify-between items-center mb-3">
                 <h2 className="font-bold text-slate-800 text-lg">
-                  Found {matches.length} Matches{webResults.length > 0 ? ` + ${webResults.length} Web Results` : ''}
+                  Found {matches.length} Vetted Programs{fallbackResources.length > 0 ? ` + ${fallbackResources.length} Resources` : ''}
                 </h2>
                 <div className="flex gap-2">
                   <button 
@@ -625,7 +666,7 @@ function LevelUpMatcher() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 bg-slate-50">
-              {matches.length === 0 && webResults.length === 0 ? (
+              {matches.length === 0 && fallbackResources.length === 0 ? (
                 <div className="text-center py-12">
                   <XCircle className="mx-auto text-slate-300 mb-3" size={48} />
                   <h3 className="text-lg font-semibold text-slate-700">No Matches Found</h3>
@@ -635,53 +676,70 @@ function LevelUpMatcher() {
                 </div>
               ) : (
                 <>
-                  {/* Tier 1 Matches - score >= 70 */}
-                  {matches.some(m => (m.matchScore || m.score || 0) >= 70) && (
+                  {/* Best Bets - from v2 API tier */}
+                  {matches.some(m => m.tier === 'best-bet') && (
                     <div className="mb-6">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-                        <Star size={12} className="text-emerald-500" /> Best Bets (Free + Local + AI Match)
+                        <Star size={12} className="text-emerald-500" /> Best Bets (Free + Local + AI Verified)
                       </h3>
-                      {matches.filter(m => (m.matchScore || m.score || 0) >= 70).map(prog => (
+                      {matches.filter(m => m.tier === 'best-bet').map(prog => (
                         <ResultsCard key={prog.id} program={prog} tier={1} />
                       ))}
                     </div>
                   )}
 
-                  {/* Tier 2 Matches - score 40-69 */}
-                  {matches.some(m => (m.matchScore || m.score || 0) >= 40 && (m.matchScore || m.score || 0) < 70) && (
+                  {/* Good Options - from v2 API tier */}
+                  {matches.some(m => m.tier === 'good-option') && (
                     <div className="mb-6">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-                        <Heart size={12} className="text-blue-500" /> Strong Connections
+                        <Heart size={12} className="text-blue-500" /> Good Options
                       </h3>
-                      {matches.filter(m => (m.matchScore || m.score || 0) >= 40 && (m.matchScore || m.score || 0) < 70).map(prog => (
+                      {matches.filter(m => m.tier === 'good-option').map(prog => (
                         <ResultsCard key={prog.id} program={prog} tier={2} />
                       ))}
                     </div>
                   )}
 
-                  {/* Tier 3 Matches - score < 40 */}
-                  {matches.some(m => (m.matchScore || m.score || 0) < 40) && (
+                  {/* Worth Exploring - from v2 API tier */}
+                  {matches.some(m => m.tier === 'worth-exploring') && (
                     <div className="mb-6">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">
-                        Community Options
+                        Worth Exploring
                       </h3>
-                      {matches.filter(m => (m.matchScore || m.score || 0) < 40).map(prog => (
+                      {matches.filter(m => m.tier === 'worth-exploring').map(prog => (
                         <ResultsCard key={prog.id} program={prog} tier={3} />
                       ))}
                     </div>
                   )}
 
-                  {/* Web Search Results */}
-                  {webResults.length > 0 && (
+                  {/* Fallback Resources - always shown for support */}
+                  {fallbackResources.length > 0 && (
                     <div className="mb-6">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-                        <Search size={12} className="text-amber-500" /> Additional Web Discoveries
+                        <Search size={12} className="text-amber-500" /> Additional Resources
                       </h3>
                       <p className="text-xs text-slate-500 mb-3">
-                        These results were found via web search and may need additional vetting.
+                        These are trusted organizations that support foster youth.
                       </p>
-                      {webResults.map(result => (
-                        <WebResultCard key={result.id} result={result} />
+                      {fallbackResources.map((resource, idx) => (
+                        <div key={idx} className="bg-white border border-slate-200 rounded-lg p-4 mb-3">
+                          <div className="flex justify-between items-start gap-2">
+                            <div>
+                              <h4 className="font-semibold text-slate-800">{resource.name}</h4>
+                              <p className="text-sm text-slate-600 mt-1">{resource.description}</p>
+                              <span className="text-xs text-slate-400 mt-1 inline-block capitalize">{resource.type} resource</span>
+                            </div>
+                            <a 
+                              href={resource.url} 
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              className="text-sm font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 shrink-0"
+                              data-testid={`link-fallback-${idx}`}
+                            >
+                              Visit <ArrowRight size={14} />
+                            </a>
+                          </div>
+                        </div>
                       ))}
                     </div>
                   )}
