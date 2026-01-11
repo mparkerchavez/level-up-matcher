@@ -214,7 +214,8 @@ concerns: Array of potential issues (0-3 items)
 - "Located in West LA — may require significant travel from Boyle Heights"
 - "Competitive admission — accepts 50 students per year"
 - "Requires audition for placement"
-- Empty array [] if no concerns
+- If signupUrl is null: "No direct online application found — contact program directly to enroll"
+- Empty array [] if no concerns found only when signupUrl exists and no other issues
 
 === OUTPUT FORMAT ===
 
