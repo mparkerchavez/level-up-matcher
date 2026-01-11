@@ -1,18 +1,76 @@
 import type { YouthProfileInput, ProfileAnalysis } from "./types";
 
-const PROFILE_ANALYSIS_PROMPT = `PLACEHOLDER: This prompt will be provided separately.
+const PROFILE_ANALYSIS_PROMPT = `You are analyzing a foster youth's profile to extract structured information for program matching.
 
-For now, analyze the youth profile and return a JSON object with this structure:
+TASK: Extract what is EXPLICITLY stated versus what can be REASONABLY INFERRED, then classify profile completeness.
+
+=== EXTRACTION RULES ===
+
+EXPLICIT (only what the bio clearly states):
+- interests: Activities, hobbies, or subjects directly mentioned (e.g., "coding", "track and field", "drawing")
+- formatPreference: Only if explicitly stated. Look for phrases like:
+  - "in-person" / "local" / "needs to be nearby" → "in-person"
+  - "online" / "virtual" / "remote" / "flexible schedule" → "online"  
+  - "hybrid" / "mix of both" → "hybrid"
+  - If not mentioned → null
+- goals: Specific outcomes mentioned (e.g., "turn tech skills into career", "build confidence", "join a team")
+- mentorNeeds: Specific mentor traits requested (e.g., "background in engineering", "positive and encouraging", "consistent presence")
+
+INFERRED (reasonable assumptions based on what's stated):
+- interests: Related interests not explicitly stated (e.g., if they like "coding", infer "technology", "problem-solving")
+- formatPreference: Default to "flexible" unless bio suggests otherwise. Consider:
+  - Mentions of social anxiety, shyness → may prefer smaller groups but not necessarily online
+  - Mentions of wanting to "connect with peers" → suggests in-person preference
+  - Mentions of "self-directed" or "flexible schedule" → may prefer online/hybrid
+- programTypes: What kind of programs fit (e.g., "workshop", "team", "apprenticeship", "club", "mentorship", "lessons")
+- goals: Implied goals (e.g., interest in automotive repair implies "skill-building", "career exploration")
+- vibe: 2-4 word personality summary based on descriptors in bio (e.g., "creative and sensitive", "energetic team-player", "quiet problem-solver")
+
+COMBINED (merge explicit + inferred, explicit takes priority):
+- searchInterests: All interests for search queries, explicit first, then inferred. Aim for 3-6 terms.
+- formatPreference: Use explicit if stated, otherwise use inferred
+- programTypes: From inferred
+- goals: Explicit goals first, then inferred
+- vibe: From inferred
+
+=== COMPLETENESS CLASSIFICATION ===
+
+Evaluate these RICHNESS SIGNALS (not just word count):
+1. Specific interests with context (not just "likes art" but "anime-style drawing" or "JavaScript coding")
+2. Format preference explicitly stated
+3. Goals explicitly stated (what they want to achieve)
+4. Mentor needs explicitly stated (what kind of mentor/coach they need)
+5. Personality described with detail
+
+CLASSIFICATION RULES:
+- SPARSE: Bio has 0-1 richness signals, OR only lists 1-2 generic interests with no other detail
+  Examples: "Likes video games", "Interested in art. Quiet kid."
+  
+- MODERATE: Bio has 2 richness signals, OR has some specificity but missing key actionable info (format, goals, or mentor needs)
+  Examples: "Enjoys drawing anime characters, looking for art program, shy but opens up"
+  
+- DETAILED: Bio has 3+ richness signals, OR provides enough specificity that program matching is straightforward
+  Examples: Bios that specify interest area + format preference + goals OR mentor needs
+
+Word count is a secondary signal:
+- Under 20 words is almost always sparse
+- Over 75 words with specificity is usually detailed
+- But a 50-word bio with clear format, goals, and mentor needs = DETAILED
+- And a 100-word bio that only describes personality without actionable info = MODERATE
+
+=== OUTPUT FORMAT ===
+
+Respond with ONLY a valid JSON object:
 {
   "explicit": {
     "interests": [],
-    "formatPreference": null or "in-person" or "online" or "hybrid",
+    "formatPreference": null,
     "goals": [],
-    "mentorNeeds": null or string
+    "mentorNeeds": null
   },
   "inferred": {
     "interests": [],
-    "formatPreference": "in-person" or "online" or "hybrid" or "flexible",
+    "formatPreference": "flexible",
     "programTypes": [],
     "goals": [],
     "vibe": ""
@@ -24,18 +82,15 @@ For now, analyze the youth profile and return a JSON object with this structure:
     "goals": [],
     "vibe": ""
   },
-  "profileCompleteness": "sparse" or "moderate" or "detailed"
+  "profileCompleteness": "sparse"
 }
 
-Rules:
-- "explicit" contains ONLY what is clearly stated in the bio
-- "inferred" contains reasonable assumptions based on what's stated
-- "combined" merges explicit (priority) with inferred (fills gaps)
-- Profile is "sparse" if bio is under 30 words OR only mentions 1-2 basic interests with no other detail
-- Profile is "moderate" if bio is 30-75 words with some detail
-- Profile is "detailed" if bio is 75+ words OR has 3+ of these richness signals: specific interests (3+), format preference stated, goals stated, mentor needs stated, personality described
-- Consider age when inferring appropriate program types
-- Consider ethnicity and gender only for finding culturally relevant programs`;
+IMPORTANT:
+- For formatPreference in explicit: use exactly "in-person", "online", "hybrid", or null
+- For formatPreference in inferred: use exactly "in-person", "online", "hybrid", or "flexible"
+- For profileCompleteness: use exactly "sparse", "moderate", or "detailed"
+- Arrays should never be null, use empty array [] if nothing found
+- mentorNeeds is a string or null, not an array`;
 
 export async function analyzeProfile(
   input: YouthProfileInput
