@@ -171,9 +171,31 @@ YOUR QUERIES SHOULD ADD:
 === QUERY COUNT ===
 
 Based on profile completeness:
-- SPARSE profile: Generate 6 queries (need to fill gaps)
-- MODERATE profile: Generate 4 queries
-- DETAILED profile: Generate 3 queries (templates already have good coverage)
+- SPARSE profile: Generate exactly 6 queries (templates have little to work with, you must fill gaps)
+- MODERATE profile: Generate exactly 4 queries
+- DETAILED profile: Generate exactly 3 queries
+
+For SPARSE profiles specifically:
+- Translate vague interests into searchable terms:
+  - "hanging out with friends" → social programs, recreation centers, teen clubs
+  - "video games" → esports, gaming, game design, coding
+  - "sports" → specific sports like basketball, soccer, or general athletics
+  - "art" → drawing, painting, digital art, animation
+  - "music" → specific instruments, choir, band
+- Generate MORE adjacent interest queries since primary interest is vague
+- Include both interest-based AND social/recreational queries
+
+=== TRANSLATING VAGUE INTERESTS ===
+
+Do NOT use vague phrases verbatim in queries. Translate them:
+
+BAD: "hanging out with friends programs" ✗
+GOOD: "teen recreation center Inglewood" ✓
+GOOD: "youth social club LA" ✓
+
+BAD: "doing stuff with computers programs" ✗
+GOOD: "coding class teens free" ✓
+GOOD: "tech workshop youth LA" ✓
 
 === OUTPUT FORMAT ===
 
