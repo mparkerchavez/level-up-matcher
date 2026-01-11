@@ -132,37 +132,37 @@ BAD examples:
 freshnessStatus: How confident are we the program is currently active?
 
 "active" — DEFINITIVE signals found:
-- 2024 or 2025 dates mentioned (applications, sessions, events)
+- 2025 or 2026 dates mentioned (applications, sessions, events)
 - "Now enrolling", "Currently accepting applications"
-- "Spring 2025", "Fall 2024", "Class of 2025"
+- "Spring 2026", "Fall 2025", "Class of 2026"
 - Recent news/updates dated within last 6 months
-- Copyright 2024 or 2025
+- Copyright 2025 or 2026
 
 "likely-active" — POSITIVE but not definitive:
 - Established organization with professional website
 - "Year-round program", "Ongoing enrollment"
-- Copyright 2023 with no closure signals
+- Copyright 2024 with no closure signals
 - Contact information appears current
 - No red flags suggesting closure
 
 "uncertain" — CANNOT DETERMINE:
 - No dates found anywhere on page
-- Last update 2022 or older
-- Copyright 2022 or older
+- Last update 2023 or older
+- Copyright 2023 or older
 - Page looks outdated or abandoned
 - Broken links, missing images
 
 freshnessEvidence: Quote or cite the specific evidence
-- GOOD: "Page states 'Now accepting applications for Summer 2025'"
-- GOOD: "Copyright 2024, contact form functional"
-- GOOD: "No dates found, last visible update was 2022"
+- GOOD: "Page states 'Now accepting applications for Summer 2026'"
+- GOOD: "Copyright 2025, contact form functional"
+- GOOD: "No dates found, last visible update was 2024"
 - BAD: "Looks active" — not specific
 
 applicationDeadline: Specific deadline if mentioned
-- "March 15, 2025" or "Rolling admissions" or null
+- "March 15, 2026" or "Rolling admissions" or null
 
 programDates: Upcoming session dates if mentioned
-- "June 15 - August 10, 2025" or "Year-round" or null
+- "June 15 - August 10, 2026" or "Year-round" or null
 
 === MATCH SCORING ===
 
@@ -258,11 +258,11 @@ export async function deepInspectCandidates(
   candidates: CoarseFilteredCandidate[],
   input: YouthProfileInput,
   analysis: ProfileAnalysis,
-  location: LocationContext
+  location: LocationContext,
 ): Promise<Program[]> {
-  const urls = candidates.map(c => c.url);
+  const urls = candidates.map((c) => c.url);
   console.log(`Deep inspecting ${urls.length} candidates...`);
-  
+
   const fetchedPages = await fetchPages(urls, 3, 500);
 
   const programs: Program[] = [];
@@ -282,7 +282,7 @@ export async function deepInspectCandidates(
         fetchedPage,
         input,
         analysis,
-        location
+        location,
       );
 
       if (program) {
@@ -293,7 +293,9 @@ export async function deepInspectCandidates(
     }
   }
 
-  console.log(`Deep inspection complete: ${programs.length} programs extracted`);
+  console.log(
+    `Deep inspection complete: ${programs.length} programs extracted`,
+  );
   return programs;
 }
 
@@ -302,7 +304,7 @@ async function extractProgramDetails(
   fetchedPage: FetchedPage,
   input: YouthProfileInput,
   analysis: ProfileAnalysis,
-  location: LocationContext
+  location: LocationContext,
 ): Promise<Program | null> {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -318,7 +320,7 @@ async function extractProgramDetails(
     truncatedContent,
     input,
     analysis,
-    location
+    location,
   );
 
   try {
@@ -334,7 +336,7 @@ async function extractProgramDetails(
             maxOutputTokens: 2048,
           },
         }),
-      }
+      },
     );
 
     if (!response.ok) {
@@ -352,7 +354,7 @@ async function extractProgramDetails(
     }
 
     const extracted = JSON.parse(jsonMatch[0]);
-    
+
     return buildProgramObject(extracted, candidate, input, analysis, location);
   } catch (error) {
     console.error(`Error in extractProgramDetails:`, error);
@@ -365,7 +367,7 @@ function buildExtractionPrompt(
   content: string,
   input: YouthProfileInput,
   analysis: ProfileAnalysis,
-  location: LocationContext
+  location: LocationContext,
 ): string {
   return `${DEEP_INSPECTION_PROMPT}
 
@@ -396,7 +398,7 @@ function buildProgramObject(
   candidate: CoarseFilteredCandidate,
   input: YouthProfileInput,
   analysis: ProfileAnalysis,
-  location: LocationContext
+  location: LocationContext,
 ): Program {
   const cost = normalizeCost(extracted.cost);
   const isFree = cost === "free";
@@ -404,23 +406,25 @@ function buildProgramObject(
   const tier = determineTier(
     extracted.matchScore || 50,
     extracted.freshnessStatus || "uncertain",
-    extracted.signupUrl
+    extracted.signupUrl,
   );
 
   const tierReasons = getTierReasons(
     extracted.matchScore || 50,
     extracted.freshnessStatus || "uncertain",
     extracted.signupUrl,
-    tier
+    tier,
   );
 
   return {
     id: `prog-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
     programName: extracted.programName || candidate.title || "Unknown Program",
     organization: extracted.organization || "Unknown Organization",
-    description: extracted.description || candidate.snippet || "No description available",
+    description:
+      extracted.description || candidate.snippet || "No description available",
     category: normalizeCategory(extracted.category),
-    eligibility: extracted.eligibility || "Contact program for eligibility requirements",
+    eligibility:
+      extracted.eligibility || "Contact program for eligibility requirements",
     ages: normalizeAges(extracted.ages),
     cost: cost,
     isFree: isFree,
@@ -432,13 +436,18 @@ function buildProgramObject(
     signupMethod: normalizeSignupMethod(extracted.signupMethod),
     contactEmail: extracted.contactEmail || null,
     contactPhone: extracted.contactPhone || null,
-    nextSteps: Array.isArray(extracted.nextSteps) ? extracted.nextSteps : ["Visit the program website for more information"],
+    nextSteps: Array.isArray(extracted.nextSteps)
+      ? extracted.nextSteps
+      : ["Visit the program website for more information"],
     freshnessStatus: normalizeFreshnessStatus(extracted.freshnessStatus),
-    freshnessEvidence: extracted.freshnessEvidence || "No freshness signals found",
+    freshnessEvidence:
+      extracted.freshnessEvidence || "No freshness signals found",
     applicationDeadline: extracted.applicationDeadline || null,
     programDates: extracted.programDates || null,
     matchScore: Math.min(100, Math.max(1, extracted.matchScore || 50)),
-    matchReasons: Array.isArray(extracted.matchReasons) ? extracted.matchReasons : [],
+    matchReasons: Array.isArray(extracted.matchReasons)
+      ? extracted.matchReasons
+      : [],
     concerns: Array.isArray(extracted.concerns) ? extracted.concerns : [],
     tier: tier,
     tierReasons: tierReasons,
@@ -446,11 +455,14 @@ function buildProgramObject(
   };
 }
 
-function normalizeCost(cost: string | null): "free" | "sliding-scale" | "scholarship-available" | "paid" {
+function normalizeCost(
+  cost: string | null,
+): "free" | "sliding-scale" | "scholarship-available" | "paid" {
   if (!cost) return "free";
   const c = cost.toLowerCase();
   if (c.includes("free") || c.includes("no cost")) return "free";
-  if (c.includes("sliding") || c.includes("income-based")) return "sliding-scale";
+  if (c.includes("sliding") || c.includes("income-based"))
+    return "sliding-scale";
   if (c.includes("scholarship")) return "scholarship-available";
   if (c.includes("paid") || c.includes("fee") || c.includes("$")) return "paid";
   return "free";
@@ -458,24 +470,34 @@ function normalizeCost(cost: string | null): "free" | "sliding-scale" | "scholar
 
 function normalizeCategory(category: string | null): string {
   const validCategories = [
-    "Education", "Arts", "Sports", "Technology", "Career",
-    "Leadership", "Mental Health", "Housing", "General Support"
+    "Education",
+    "Arts",
+    "Sports",
+    "Technology",
+    "Career",
+    "Leadership",
+    "Mental Health",
+    "Housing",
+    "General Support",
   ];
-  
+
   if (!category) return "General Support";
-  
-  const normalized = category.charAt(0).toUpperCase() + category.slice(1).toLowerCase();
-  
+
+  const normalized =
+    category.charAt(0).toUpperCase() + category.slice(1).toLowerCase();
+
   for (const valid of validCategories) {
     if (normalized.toLowerCase().includes(valid.toLowerCase())) {
       return valid;
     }
   }
-  
+
   return "General Support";
 }
 
-function normalizeFormat(format: string | null): "in-person" | "online" | "hybrid" {
+function normalizeFormat(
+  format: string | null,
+): "in-person" | "online" | "hybrid" {
   if (!format) return "in-person";
   const f = format.toLowerCase();
   if (f.includes("online") || f.includes("virtual") || f.includes("remote")) {
@@ -500,10 +522,19 @@ function normalizeAges(ages: any): [number, number] | null {
   return null;
 }
 
-function normalizeSignupMethod(method: string | null): "online-form" | "email" | "phone" | "in-person" | "contact-required" | "unknown" {
+function normalizeSignupMethod(
+  method: string | null,
+):
+  | "online-form"
+  | "email"
+  | "phone"
+  | "in-person"
+  | "contact-required"
+  | "unknown" {
   if (!method) return "unknown";
   const m = method.toLowerCase();
-  if (m.includes("online") || m.includes("form") || m.includes("website")) return "online-form";
+  if (m.includes("online") || m.includes("form") || m.includes("website"))
+    return "online-form";
   if (m.includes("email")) return "email";
   if (m.includes("phone") || m.includes("call")) return "phone";
   if (m.includes("in-person") || m.includes("visit")) return "in-person";
@@ -511,7 +542,9 @@ function normalizeSignupMethod(method: string | null): "online-form" | "email" |
   return "unknown";
 }
 
-function normalizeFreshnessStatus(status: string | null): "active" | "likely-active" | "uncertain" {
+function normalizeFreshnessStatus(
+  status: string | null,
+): "active" | "likely-active" | "uncertain" {
   if (!status) return "uncertain";
   const s = status.toLowerCase();
   if (s.includes("active") && !s.includes("likely")) return "active";
@@ -522,27 +555,28 @@ function normalizeFreshnessStatus(status: string | null): "active" | "likely-act
 function determineTier(
   matchScore: number,
   freshnessStatus: string,
-  signupUrl: string | null
+  signupUrl: string | null,
 ): "best-bet" | "good-option" | "worth-exploring" {
-  const isActive = freshnessStatus === "active" || freshnessStatus === "likely-active";
+  const isActive =
+    freshnessStatus === "active" || freshnessStatus === "likely-active";
   const hasSignup = !!signupUrl;
 
   if (matchScore >= 70 && isActive && hasSignup) {
     return "best-bet";
   }
-  
+
   if (matchScore >= 50 && isActive) {
     return "good-option";
   }
-  
+
   if (matchScore >= 60 && hasSignup) {
     return "good-option";
   }
-  
+
   if (matchScore < 40 && !isActive) {
     return "worth-exploring";
   }
-  
+
   return "good-option";
 }
 
@@ -550,10 +584,10 @@ function getTierReasons(
   matchScore: number,
   freshnessStatus: string,
   signupUrl: string | null,
-  tier: string
+  tier: string,
 ): string[] {
   const reasons: string[] = [];
-  
+
   if (matchScore >= 70) {
     reasons.push("High match score");
   } else if (matchScore >= 50) {
@@ -561,7 +595,7 @@ function getTierReasons(
   } else {
     reasons.push("Lower match score");
   }
-  
+
   if (freshnessStatus === "active") {
     reasons.push("Confirmed active program");
   } else if (freshnessStatus === "likely-active") {
@@ -569,13 +603,13 @@ function getTierReasons(
   } else {
     reasons.push("Freshness uncertain");
   }
-  
+
   if (signupUrl) {
     reasons.push("Direct signup link available");
   } else {
     reasons.push("No direct signup link found");
   }
-  
+
   return reasons;
 }
 
@@ -584,9 +618,9 @@ export function organizeByTier(programs: Program[]): {
   goodOptions: Program[];
   worthExploring: Program[];
 } {
-  const bestBets = programs.filter(p => p.tier === "best-bet");
-  const goodOptions = programs.filter(p => p.tier === "good-option");
-  const worthExploring = programs.filter(p => p.tier === "worth-exploring");
+  const bestBets = programs.filter((p) => p.tier === "best-bet");
+  const goodOptions = programs.filter((p) => p.tier === "good-option");
+  const worthExploring = programs.filter((p) => p.tier === "worth-exploring");
 
   bestBets.sort((a, b) => b.matchScore - a.matchScore);
   goodOptions.sort((a, b) => b.matchScore - a.matchScore);
