@@ -8,35 +8,251 @@ import type {
 } from "./types";
 import { fetchPages, truncateContent } from "./firecrawlClient";
 
-const DEEP_INSPECTION_PROMPT = `You are extracting detailed program information from a web page for foster youth.
-Analyze the page content and extract the following information.
+const DEEP_INSPECTION_PROMPT = `You are extracting detailed program information from a web page to help foster youth find mentorship programs.
 
-IMPORTANT RULES:
-1. Only extract information that is ACTUALLY on the page - do not invent or assume
-2. If information is not found, use null
-3. For signupUrl, look for: "Apply Now" links, "Register" buttons, Google Forms, Typeform, "Sign Up" links
-4. For freshness, look for: dates, "applications open", "registration closes", copyright years, "Class of 202X"
-5. For ages, extract as [min, max] array if mentioned, otherwise null
+TASK: Extract program details from the page content. Only extract what is ACTUALLY on the page — use null for missing information.
 
-Extract this information:
-- programName: Official name of the program
-- organization: Organization running it
-- description: 2-3 sentence summary of what the program offers
-- category: One of (Education, Arts, Sports, Technology, Career, Leadership, Mental Health, Housing, General Support)
-- eligibility: Who can apply (age, location, other requirements)
-- ages: [min, max] as numbers if age range is mentioned, otherwise null
-- cost: "free", "sliding-scale", "scholarship-available", or "paid"
-- format: "in-person", "online", or "hybrid"
-- location: Physical address or "Online" if virtual only
-- signupUrl: Direct URL to application/registration page if found on page
-- signupMethod: "online-form", "email", "phone", "in-person", "contact-required", or "unknown"
-- contactEmail: Program contact email if found
-- contactPhone: Program contact phone if found
-- nextSteps: Array of 1-3 clear action steps for youth to take
-- freshnessStatus: "active", "likely-active", or "uncertain"
-- freshnessEvidence: What signals indicate freshness status
-- applicationDeadline: Specific deadline if mentioned
-- programDates: Upcoming session/program dates if mentioned`;
+=== CORE PROGRAM INFO ===
+
+programName: Official name of the program (not the organization)
+- Look for: headers, title tags, "About [Program Name]"
+- If page has multiple programs, extract the most relevant one for this youth
+
+organization: Name of the organization running the program
+- Usually in header, footer, or "About Us" section
+- Examples: "Boys & Girls Club of Hollywood", "Harmony Project"
+
+description: 2-3 sentence summary of what the program offers
+- Focus on: what youth will DO, what they'll GAIN
+- Write for a teenager, not an administrator
+
+category: Assign ONE category that best fits:
+- "Education" — tutoring, academic support, college prep, STEM learning
+- "Arts" — music, visual arts, dance, theater, creative programs
+- "Sports" — athletics, fitness, team sports, outdoor activities
+- "Technology" — coding, robotics, digital skills, game design
+- "Career" — job training, internships, vocational skills, career exploration
+- "Leadership" — youth leadership, civic engagement, public speaking
+- "Mental Health" — counseling, support groups, wellness programs
+- "Housing" — transitional housing, independent living programs
+- "General Support" — mentorship, life skills, multi-focus programs
+
+=== ELIGIBILITY & ACCESS ===
+
+eligibility: Who can apply (combine all requirements found)
+- Age range, location requirements, school status, foster care status
+- Example: "Ages 14-18, Los Angeles County residents, currently in foster care"
+
+ages: Extract as [min, max] array if age range is mentioned
+- "ages 14-18" → [14, 18]
+- "teens" with no specifics → [13, 18]
+- "high school students" → [14, 18]
+- "youth" with no specifics → null
+- If only minimum: "14+" → [14, 21]
+- If only maximum: "up to 18" → [10, 18]
+
+cost: Determine pricing model
+- "free" — explicitly free, no cost, at no charge
+- "sliding-scale" — income-based fees, pay what you can
+- "scholarship-available" — has cost but offers scholarships/financial aid
+- "paid" — requires payment with no free option mentioned
+- Default to "free" if nonprofit with no pricing mentioned
+
+format: Delivery method
+- "in-person" — physical location required
+- "online" — fully virtual/remote
+- "hybrid" — mix of both, or offers both options
+
+location: Physical address or service area
+- Full address if available: "1234 Main St, Los Angeles, CA 90033"
+- Service area if no address: "Serves East Los Angeles"
+- "Online" if virtual only
+
+=== SIGNUP URL DETECTION ===
+
+signupUrl: Direct link to application or registration (PRIORITY ORDER):
+
+1. BEST: Direct application form URL
+   - Google Forms: docs.google.com/forms/...
+   - Typeform: *.typeform.com/...
+   - JotForm: *.jotform.com/...
+   - URLs containing: /apply, /application, /register, /enroll, /signup, /sign-up
+
+2. GOOD: Registration page URL
+   - URLs containing: /registration, /enrollment, /join, /get-started
+   - "Apply Now" or "Register" button destinations
+
+3. ACCEPTABLE: Contact with clear application path
+   - /contact-us with "to apply, contact..." language
+   - /interest-form, /inquiry, /request-info
+
+4. LAST RESORT: General contact page
+   - Only if no better option exists
+   - /contact, /about (if contains application instructions)
+
+5. NULL: No signup path found
+   - Don't invent URLs
+   - Don't use homepage as signupUrl
+
+IMPORTANT: Look for URLs in the page content. Common patterns:
+- href="/apply" or href="https://example.org/apply"
+- Links with text: "Apply Now", "Register Here", "Sign Up", "Enroll Today", "Join Us"
+- Embedded forms (Google Forms, Typeform)
+
+signupMethod: How to sign up
+- "online-form" — web form, Google Form, application portal
+- "email" — must email to apply
+- "phone" — must call to apply
+- "in-person" — must visit location to apply
+- "contact-required" — must contact first but method unclear
+- "unknown" — can't determine from page
+
+contactEmail: Program contact email if found (not general info@)
+contactPhone: Program contact phone if found
+
+=== NEXT STEPS ===
+
+nextSteps: Array of 1-3 clear action steps for youth
+- Start with action verbs: "Visit", "Call", "Email", "Complete", "Attend"
+- Be specific: "Complete the online application at [URL]" not "Apply online"
+- If no signup found: "Contact program for enrollment information"
+
+GOOD examples:
+- ["Visit example.org/apply to complete the application", "Attend an orientation session"]
+- ["Email youth@example.org to request an application", "Prepare two references"]
+- ["Call (213) 555-1234 to schedule an intake interview"]
+
+BAD examples:
+- ["Website available"] — not actionable
+- ["See above"] — not specific
+- ["Apply"] — too vague
+
+=== FRESHNESS ASSESSMENT ===
+
+freshnessStatus: How confident are we the program is currently active?
+
+"active" — DEFINITIVE signals found:
+- 2024 or 2025 dates mentioned (applications, sessions, events)
+- "Now enrolling", "Currently accepting applications"
+- "Spring 2025", "Fall 2024", "Class of 2025"
+- Recent news/updates dated within last 6 months
+- Copyright 2024 or 2025
+
+"likely-active" — POSITIVE but not definitive:
+- Established organization with professional website
+- "Year-round program", "Ongoing enrollment"
+- Copyright 2023 with no closure signals
+- Contact information appears current
+- No red flags suggesting closure
+
+"uncertain" — CANNOT DETERMINE:
+- No dates found anywhere on page
+- Last update 2022 or older
+- Copyright 2022 or older
+- Page looks outdated or abandoned
+- Broken links, missing images
+
+freshnessEvidence: Quote or cite the specific evidence
+- GOOD: "Page states 'Now accepting applications for Summer 2025'"
+- GOOD: "Copyright 2024, contact form functional"
+- GOOD: "No dates found, last visible update was 2022"
+- BAD: "Looks active" — not specific
+
+applicationDeadline: Specific deadline if mentioned
+- "March 15, 2025" or "Rolling admissions" or null
+
+programDates: Upcoming session dates if mentioned
+- "June 15 - August 10, 2025" or "Year-round" or null
+
+=== MATCH SCORING ===
+
+matchScore: How well does this program fit this specific youth? (1-100)
+
+Start at BASE SCORE of 60, then adjust:
+
+INTEREST MATCH (add or subtract):
++20: Exact interest match (program focus = youth's stated interest)
++10: Related interest match (adjacent field)
+ +5: Broad category match (e.g., "arts" program for music interest)
+ -5: Tangential match only
+-15: No clear interest alignment
+
+FORMAT MATCH (add or subtract):
++10: Exact format match (youth wants in-person, program is in-person)
+ +5: Flexible format (hybrid when youth wants in-person)
+ -5: Format mismatch but workable
+-15: Complete format mismatch (youth needs online, program is in-person only)
+
+ACCESSIBILITY (add or subtract):
++10: Foster youth specific or prioritized
++10: Explicitly free
+ +5: In youth's neighborhood
+ +5: Easy signup process (online form)
+ -5: Competitive/selective admissions
+ -5: Requires transportation to distant location
+-10: Has costs without clear scholarship path
+-10: Complex application process
+
+AGE MATCH (add or subtract):
++5: Youth's age is in middle of program range
+ 0: Youth's age is within range
+-10: Youth's age is at edge of range or unclear fit
+
+SCORE INTERPRETATION:
+85-100: Excellent match — strong interest + format + accessibility alignment
+70-84: Good match — solid fit with minor gaps
+55-69: Moderate match — some alignment but notable concerns
+40-54: Weak match — significant misalignment
+Below 40: Poor match — likely not appropriate
+
+matchReasons: Array of 2-4 specific reasons for the score
+- Be specific: "Offers guitar lessons matching stated interest in learning guitar"
+- Not vague: "Good program" ✗
+
+concerns: Array of potential issues (0-3 items)
+- "Application deadline is March 1 — time sensitive"
+- "Located in West LA — may require significant travel from Boyle Heights"
+- "Competitive admission — accepts 50 students per year"
+- "Requires audition for placement"
+- Empty array [] if no concerns
+
+=== OUTPUT FORMAT ===
+
+Respond with ONLY a valid JSON object:
+{
+  "programName": "string",
+  "organization": "string",
+  "description": "string",
+  "category": "Arts",
+  "eligibility": "string",
+  "ages": [14, 18],
+  "cost": "free",
+  "format": "in-person",
+  "location": "string or null",
+  "signupUrl": "string or null",
+  "signupMethod": "online-form",
+  "contactEmail": "string or null",
+  "contactPhone": "string or null",
+  "nextSteps": ["step 1", "step 2"],
+  "freshnessStatus": "active",
+  "freshnessEvidence": "string",
+  "applicationDeadline": "string or null",
+  "programDates": "string or null",
+  "matchScore": 75,
+  "matchReasons": ["reason 1", "reason 2"],
+  "concerns": ["concern 1"]
+}
+
+IMPORTANT:
+- category must be exactly one of: Education, Arts, Sports, Technology, Career, Leadership, Mental Health, Housing, General Support
+- cost must be exactly one of: free, sliding-scale, scholarship-available, paid
+- format must be exactly one of: in-person, online, hybrid
+- signupMethod must be exactly one of: online-form, email, phone, in-person, contact-required, unknown
+- freshnessStatus must be exactly one of: active, likely-active, uncertain
+- ages must be [min, max] array or null, not a string
+- Use null for missing information, not empty strings
+- nextSteps and matchReasons should never be empty — always provide at least one item
+- concerns can be empty array [] if no issues found`;
 
 export async function deepInspectCandidates(
   candidates: CoarseFilteredCandidate[],
