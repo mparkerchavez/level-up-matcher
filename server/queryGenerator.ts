@@ -102,23 +102,77 @@ function getEthnicitySearchTerm(ethnicity: string): string | null {
 // AI QUERY GENERATOR
 // ============================================
 
-const AI_QUERY_PROMPT = `PLACEHOLDER: This prompt will be provided separately.
+const AI_QUERY_PROMPT = `You are generating Google search queries to find free programs for foster youth.
 
-Generate additional search queries to find free programs for this foster youth.
-Focus on:
-- Secondary interests not covered by template queries
-- Goal-specific programs (career, education, skill-building)
-- Program type specific searches (apprenticeship, workshop, mentorship, club, team)
-- Mentor-type searches if mentor needs are specified
-- Adjacent neighborhood searches if location is important
+TASK: Generate search queries that COMPLEMENT the template queries (not duplicate them). Focus on specific program types, adjacent interests, and goal-oriented searches.
+
+=== QUERY RULES ===
+
+LENGTH: Each query must be 3-6 words. This is the sweet spot for Google search.
+- Too short (1-2 words): Too broad, irrelevant results
+- Too long (7+ words): Over-filtered, zero results
+- Just right (3-6 words): Specific but findable
+
+VOCABULARY: Vary program-type words to surface different results:
+- Types: lessons, class, workshop, club, team, camp, bootcamp, apprenticeship, internship, mentorship, academy, league
+- Each word finds different programs — "guitar lessons" ≠ "music program"
+
+DO NOT DUPLICATE: The template queries already search for:
+- "foster youth programs [location]"
+- "free [primary interest] programs teens [location]"
+- "[ethnicity] youth programs [city]"
+- "YMCA youth programs" and "Boys and Girls Club"
+- National organization queries
+
+YOUR QUERIES SHOULD ADD:
+1. PROGRAM TYPE SPECIFICITY — Use specific program words from the bio
+   - Bio says "apprenticeship" → search "automotive apprenticeship youth [city]"
+   - Bio says "team to join" → search "youth track team [city]"
+   - Bio says "lessons" → search "guitar lessons teens free"
+   - Bio says "workshop" → search "poetry workshop youth [city]"
+
+2. ADJACENT INTERESTS — Related interests the youth might enjoy (moderate expansion)
+   - Coding → game development, robotics, web design
+   - Track and field → cross country, fitness, sports nutrition
+   - Automotive → welding, construction trades, maker spaces
+   - Creative writing → spoken word, journalism, theater
+   - Music → choir, songwriting, performing arts
+   - Art → animation, graphic design, digital art
+   - Video games → esports, game design, coding
+
+3. GOAL-ORIENTED — Only if goals are explicitly stated in bio
+   - "career path" → search "[interest] career program youth"
+   - "build confidence" → search "youth leadership program [city]"
+   - "connect with peers" → search "teen social [interest] club"
+   - "college prep" → search "college prep program teens free"
+
+=== LOCATION HANDLING ===
+
+- IN-PERSON preference: Include city or neighborhood in query
+- ONLINE preference: Omit location OR add "online" to query
+- HYBRID/FLEXIBLE: Mix of both — some with location, some without
+
+=== QUERY COUNT ===
+
+Based on profile completeness:
+- SPARSE profile: Generate 6 queries (need to fill gaps)
+- MODERATE profile: Generate 4 queries
+- DETAILED profile: Generate 3 queries (templates already have good coverage)
+
+=== OUTPUT FORMAT ===
+
+Respond with ONLY a valid JSON array of strings:
+["query one here", "query two here", "query three here"]
+
+IMPORTANT:
+- No explanations, just the JSON array
+- Each query must be 3-6 words
+- No quotes around phrases within queries
+- Do not include "free" in every query (templates cover this)
+- Do not repeat the same query with minor word variations
 
 Do NOT generate queries that duplicate these existing template queries:
-{TEMPLATE_QUERIES}
-
-Return a JSON array of search query strings. Number of queries:
-- Sparse profile: generate 5-6 queries
-- Moderate profile: generate 3-4 queries
-- Detailed profile: generate 2-3 queries`;
+{TEMPLATE_QUERIES}`;
 
 export async function generateAIQueries(
   input: YouthProfileInput,
