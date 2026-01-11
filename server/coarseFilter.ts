@@ -14,6 +14,7 @@ TASK: For each search result, decide KEEP or DISCARD, assign a score (1-100) and
 === DISCARD CRITERIA (filter these OUT) ===
 
 Immediately DISCARD if the result is:
+- DIRECTORY DOMAIN: yelp.com, greatnonprofits.org, idealist.org, guidestar.org, charitynavigator.org, volunteermatch.org (these list programs, they ARE NOT programs)
 - NEWS ARTICLE: Headlines like "Local nonprofit helps...", news site domains (latimes.com, abc7.com)
 - LISTICLE: "Top 10 programs...", "Best programs for...", "X programs you should know"
 - PAID SERVICE: Tutoring companies, for-profit camps, subscription services, "$" in snippet
@@ -21,7 +22,6 @@ Immediately DISCARD if the result is:
 - WRONG LOCATION: Different state with no virtual option, clearly inaccessible
 - PDF/DOCUMENT: URLs ending in .pdf, "download", "printable resource"
 - SOCIAL MEDIA: facebook.com, instagram.com, twitter.com, tiktok.com posts
-- DIRECTORY/AGGREGATOR: yelp.com, greatnonprofits.org, idealist.org (lists, not programs)
 - PAST EVENT: "was held", "took place in 2023", clearly expired
 - JOB POSTING: "now hiring", "job opening", "careers at"
 
