@@ -108,10 +108,27 @@ TASK: Generate search queries that COMPLEMENT the template queries (not duplicat
 
 === QUERY RULES ===
 
-LENGTH: Each query must be 3-6 words. This is the sweet spot for Google search.
-- Too short (1-2 words): Too broad, irrelevant results
-- Too long (7+ words): Over-filtered, zero results
-- Just right (3-6 words): Specific but findable
+LENGTH: Each query MUST be exactly 3-6 words. Count the words before including each query.
+
+GOOD EXAMPLES (3-6 words):
+- "guitar lessons teens Los Angeles" (5 words) ✓
+- "youth esports league Inglewood" (4 words) ✓
+- "coding bootcamp teens free" (4 words) ✓
+- "automotive apprenticeship youth LA" (4 words) ✓
+- "teen choir Los Angeles" (4 words) ✓
+- "robotics club high school" (4 words) ✓
+
+BAD EXAMPLES (too long):
+- "free guitar and music theory classes for teens Los Angeles" (10 words) ✗
+- "youth music mentorship programs for performance confidence" (7 words) ✗
+- "technology mentorship programs for youth Los Angeles" (7 words) ✗
+
+HOW TO SHORTEN:
+- Remove "for" — "programs for youth" → "youth programs"
+- Remove "and" — "guitar and music" → pick one: "guitar lessons" OR "music theory class"
+- Remove "free" — templates already include it
+- Abbreviate — "Los Angeles" → "LA" if needed to fit
+- One concept per query — don't combine "guitar + music theory + performance confidence"
 
 VOCABULARY: Vary program-type words to surface different results:
 - Types: lessons, class, workshop, club, team, camp, bootcamp, apprenticeship, internship, mentorship, academy, league
@@ -122,7 +139,6 @@ DO NOT DUPLICATE: The template queries already search for:
 - "free [primary interest] programs teens [location]"
 - "[ethnicity] youth programs [city]"
 - "YMCA youth programs" and "Boys and Girls Club"
-- National organization queries
 
 YOUR QUERIES SHOULD ADD:
 1. PROGRAM TYPE SPECIFICITY — Use specific program words from the bio
