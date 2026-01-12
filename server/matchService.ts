@@ -10,6 +10,13 @@ import { getLocationFromZip } from "./locationLookup";
 import { analyzeProfile } from "./profileAnalyzer";
 import { generateAllQueries } from "./queryGenerator";
 import { orchestrateSearch } from "./iterationOrchestrator";
+import {
+  createSearchSession,
+  completeSearchSession,
+  updateSearchSession,
+  PhaseTimer,
+  logApiCall,
+} from "./searchStorage";
 
 export interface MatchOptions {
   maxCandidatesPerIteration?: number;
@@ -26,31 +33,83 @@ export async function findMatches(
   options: MatchOptions = {}
 ): Promise<MatchResponse> {
   const opts = { ...DEFAULT_OPTIONS, ...options };
+  const startTime = Date.now();
 
   const location = getLocationFromZip(input.zip);
 
-  const profileAnalysis = await analyzeProfile(input);
+  const session = await createSearchSession({
+    inputAge: input.age,
+    inputZip: input.zip,
+    inputEthnicity: input.ethnicity || null,
+    inputGender: input.gender || null,
+    inputBio: input.bio,
+    locationCity: location.city || null,
+    locationState: location.state || null,
+    locationCounty: location.county || null,
+    status: "in_progress",
+    profileAnalysis: null,
+  });
 
-  const queries = await generateAllQueries(input, profileAnalysis, location);
+  const sessionId = session.id;
 
-  const searchResult = await orchestrateSearch(
-    input,
-    profileAnalysis,
-    location,
-    queries,
-    opts.maxCandidatesPerIteration,
-    opts.maxIterations
-  );
+  try {
+    const profileTimer = new PhaseTimer(sessionId, "profile_analysis");
+    const profileAnalysis = await analyzeProfile(input);
+    await profileTimer.complete({ interestsCount: profileAnalysis.interests?.length || 0 });
 
-  return {
-    input,
-    location,
-    profileAnalysis,
-    results: searchResult.results,
-    status: searchResult.status,
-    fallbackResources: searchResult.fallbackResources,
-    metadata: searchResult.metadata,
-  };
+    await updateSearchSession(sessionId, {
+      profileAnalysis: profileAnalysis as Record<string, unknown>,
+    });
+
+    const queryTimer = new PhaseTimer(sessionId, "query_generation");
+    const queries = await generateAllQueries(input, profileAnalysis, location, sessionId);
+    await queryTimer.complete({
+      templateCount: queries.templateQueries.length,
+      aiCount: queries.aiGeneratedQueries.length,
+    });
+
+    const searchResult = await orchestrateSearch(
+      input,
+      profileAnalysis,
+      location,
+      queries,
+      opts.maxCandidatesPerIteration,
+      opts.maxIterations,
+      sessionId
+    );
+
+    const totalDurationMs = Date.now() - startTime;
+
+    await completeSearchSession(sessionId, searchResult.status.type, {
+      rawResultsCount: searchResult.metadata.totalRawResults || 0,
+      filteredCandidatesCount: searchResult.metadata.totalCandidates || 0,
+      discardedCount: searchResult.metadata.totalDiscarded || 0,
+      finalProgramsCount: searchResult.results.counts.total,
+      iterationCount: searchResult.metadata.iterations || 1,
+      totalDurationMs,
+    });
+
+    return {
+      input,
+      location,
+      profileAnalysis,
+      results: searchResult.results,
+      status: searchResult.status,
+      fallbackResources: searchResult.fallbackResources,
+      metadata: searchResult.metadata,
+    };
+  } catch (error) {
+    const totalDurationMs = Date.now() - startTime;
+    await completeSearchSession(sessionId, "error", {
+      rawResultsCount: 0,
+      filteredCandidatesCount: 0,
+      discardedCount: 0,
+      finalProgramsCount: 0,
+      iterationCount: 0,
+      totalDurationMs,
+    });
+    throw error;
+  }
 }
 
 export function transformProgramForFrontend(program: Program): Program & { link: string } {

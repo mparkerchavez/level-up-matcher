@@ -369,16 +369,39 @@ function similarityScore(a: string, b: string): number {
 // MAIN EXPORT
 // ============================================
 
+import { saveGeneratedQueries } from "./searchStorage";
+
 export async function generateAllQueries(
   input: YouthProfileInput,
   analysis: ProfileAnalysis,
-  location: LocationContext
+  location: LocationContext,
+  sessionId?: string
 ): Promise<GeneratedQueries> {
   const templateQueries = buildTemplateQueries(input, analysis, location);
   console.log(`Generated ${templateQueries.length} template queries`);
 
   const aiQueries = await generateAIQueries(input, analysis, location, templateQueries);
   console.log(`Generated ${aiQueries.length} AI queries`);
+
+  if (sessionId) {
+    const queriesToSave = [
+      ...templateQueries.map((q) => ({
+        sessionId,
+        queryText: q,
+        queryType: "template",
+        iteration: 1,
+        resultsCount: null,
+      })),
+      ...aiQueries.map((q) => ({
+        sessionId,
+        queryText: q,
+        queryType: "ai-generated",
+        iteration: 1,
+        resultsCount: null,
+      })),
+    ];
+    await saveGeneratedQueries(queriesToSave);
+  }
 
   return {
     templateQueries,
