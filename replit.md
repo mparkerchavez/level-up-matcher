@@ -34,7 +34,22 @@ Preferred communication style: Simple, everyday language.
 - **Schema Location**: `shared/schema.ts` contains database table definitions
 - **Validation**: Zod schemas generated from Drizzle schemas via drizzle-zod
 - **Migrations**: Output to `./migrations` directory
-- **Current Storage**: In-memory storage implementation (`server/storage.ts`) with interface ready for database integration
+- **Database Connection**: `server/db.ts` - PostgreSQL connection pool and Drizzle instance
+- **Storage**: `server/storage.ts` - DatabaseStorage for user management
+
+### Search Data Storage
+The application stores comprehensive search data for debugging and analytics in PostgreSQL:
+
+- **search_sessions**: Main record for each search with user input, location, status, metrics, and profile analysis
+- **generated_queries**: All template and AI-generated search queries used in each session
+- **raw_search_results**: Every result from Google Custom Search with URL, title, snippet
+- **filtered_candidates**: Results that passed coarse filter with scores and categories
+- **discarded_results**: Results that were filtered out with discard reasons
+- **final_programs**: Tiered results shown to users with full program details
+- **phase_timings**: Duration of each processing phase (profile analysis, query generation, search, filter, deep inspection)
+- **api_call_logs**: Success/failure of external API calls with error messages
+
+Storage functions are in `server/searchStorage.ts` and are called during the search orchestration process.
 
 ### API Design
 - REST endpoints under `/api` prefix

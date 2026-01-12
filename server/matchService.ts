@@ -55,10 +55,10 @@ export async function findMatches(
   try {
     const profileTimer = new PhaseTimer(sessionId, "profile_analysis");
     const profileAnalysis = await analyzeProfile(input);
-    await profileTimer.complete({ interestsCount: profileAnalysis.interests?.length || 0 });
+    await profileTimer.complete({ interestsCount: profileAnalysis.combined?.searchInterests?.length || 0 });
 
     await updateSearchSession(sessionId, {
-      profileAnalysis: profileAnalysis as Record<string, unknown>,
+      profileAnalysis: JSON.parse(JSON.stringify(profileAnalysis)),
     });
 
     const queryTimer = new PhaseTimer(sessionId, "query_generation");
@@ -80,7 +80,7 @@ export async function findMatches(
 
     const totalDurationMs = Date.now() - startTime;
 
-    await completeSearchSession(sessionId, searchResult.status.type, {
+    await completeSearchSession(sessionId, searchResult.status.outcome, {
       rawResultsCount: searchResult.metadata.totalRawResults || 0,
       filteredCandidatesCount: searchResult.metadata.totalCandidates || 0,
       discardedCount: searchResult.metadata.totalDiscarded || 0,

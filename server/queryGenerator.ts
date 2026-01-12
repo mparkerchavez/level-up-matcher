@@ -5,6 +5,7 @@ import type {
   GeneratedQueries 
 } from "./types";
 import { getPrimaryInterest, isOnlineAcceptable } from "./profileAnalyzer";
+import { saveGeneratedQueries } from "./searchStorage";
 
 // ============================================
 // TEMPLATE QUERY BUILDER
@@ -368,8 +369,6 @@ function similarityScore(a: string, b: string): number {
 // ============================================
 // MAIN EXPORT
 // ============================================
-
-import { saveGeneratedQueries } from "./searchStorage";
 
 export async function generateAllQueries(
   input: YouthProfileInput,

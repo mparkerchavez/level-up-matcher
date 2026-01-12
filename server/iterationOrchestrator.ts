@@ -263,19 +263,19 @@ export async function orchestrateSearch(
     await saveFinalPrograms(
       allPrograms.map((p) => ({
         sessionId,
-        programName: p.name,
+        programName: p.programName,
         organizationName: p.organization || null,
         url: p.sourceUrl,
         signupUrl: p.signupUrl || null,
         tier: p.tier || "worth-exploring",
         programType: p.category || null,
-        focusArea: p.focusArea || null,
+        focusArea: p.category || null,
         ageRange: p.eligibility || null,
         cost: p.cost || null,
         location: p.location || null,
         format: p.format || null,
-        whyGoodFit: p.whyGoodFit || null,
-        programDetails: p as Record<string, unknown>,
+        whyGoodFit: p.matchReasons?.join(", ") || null,
+        programDetails: JSON.parse(JSON.stringify(p)),
       }))
     );
   }
@@ -295,7 +295,6 @@ export async function orchestrateSearch(
   let status: SearchStatus;
   if (allPrograms.length === 0) {
     status = {
-      type: "no-results",
       outcome: "no-results",
       limitedResultsMessage: lastDiagnosis
         ? buildLimitedResultsMessage(lastDiagnosis, finalAssessment, location, analysis)
@@ -308,7 +307,6 @@ export async function orchestrateSearch(
     };
   } else if (!hasGoodResults) {
     status = {
-      type: "limited-results",
       outcome: "limited-results",
       limitedResultsMessage: lastDiagnosis
         ? buildLimitedResultsMessage(lastDiagnosis, finalAssessment, location, analysis)
@@ -320,7 +318,7 @@ export async function orchestrateSearch(
           },
     };
   } else {
-    status = { type: "success", outcome: "success" };
+    status = { outcome: "success" };
   }
 
   const metadata: SearchMetadata & {
