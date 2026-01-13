@@ -8,9 +8,12 @@ function delay(ms: number): Promise<void> {
 
 export async function fetchPage(url: string): Promise<FetchedPage> {
   const apiKey = process.env.FIRECRAWL_API_KEY;
+  const startTime = Date.now();
+
+  console.log(`\n[Firecrawl] Fetching: ${url}`);
 
   if (!apiKey) {
-    console.error("FIRECRAWL_API_KEY not found");
+    console.error("[Firecrawl] FIRECRAWL_API_KEY not found");
     return {
       url,
       status: "failed",
@@ -20,6 +23,16 @@ export async function fetchPage(url: string): Promise<FetchedPage> {
     };
   }
 
+  const requestBody = {
+    url: url,
+    formats: ["markdown"],
+    onlyMainContent: true,
+    waitFor: 2000,
+    timeout: 30000,
+  };
+
+  console.log(`[Firecrawl] Request: ${JSON.stringify(requestBody)}`);
+
   try {
     const response = await fetch(FIRECRAWL_API_URL, {
       method: "POST",
@@ -27,18 +40,14 @@ export async function fetchPage(url: string): Promise<FetchedPage> {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        url: url,
-        formats: ["markdown"],
-        onlyMainContent: true,
-        waitFor: 2000,
-        timeout: 30000,
-      }),
+      body: JSON.stringify(requestBody),
     });
+
+    const durationMs = Date.now() - startTime;
 
     if (!response.ok) {
       const errorText = await response.text();
-      console.error(`Firecrawl error for ${url}: ${response.status} - ${errorText}`);
+      console.error(`[Firecrawl] HTTP Error for ${url}: ${response.status} - ${errorText} (${durationMs}ms)`);
       return {
         url,
         status: "failed",
@@ -51,7 +60,7 @@ export async function fetchPage(url: string): Promise<FetchedPage> {
     const data = await response.json();
 
     if (!data.success) {
-      console.error(`Firecrawl failed for ${url}:`, data.error);
+      console.error(`[Firecrawl] API Error for ${url}: ${data.error} (${durationMs}ms)`);
       return {
         url,
         status: "failed",
@@ -64,8 +73,18 @@ export async function fetchPage(url: string): Promise<FetchedPage> {
     const markdown = data.data?.markdown || "";
     const links = data.data?.links || [];
 
+    console.log(`[Firecrawl] Response for ${url}:`);
+    console.log(`  Status: success, Duration: ${durationMs}ms`);
+    console.log(`  Markdown length: ${markdown.length} chars`);
+    console.log(`  Links found: ${links.length}`);
+    
+    if (markdown.length > 0) {
+      const preview = markdown.substring(0, 500).replace(/\n/g, " ").trim();
+      console.log(`  Content preview: ${preview}${markdown.length > 500 ? "..." : ""}`);
+    }
+
     if (markdown.length < 100) {
-      console.warn(`Firecrawl returned minimal content for ${url}`);
+      console.warn(`[Firecrawl] Minimal content (${markdown.length} chars) - marking as blocked`);
       return {
         url,
         status: "blocked",
@@ -83,7 +102,8 @@ export async function fetchPage(url: string): Promise<FetchedPage> {
       fetchedAt: new Date().toISOString(),
     };
   } catch (error) {
-    console.error(`Error fetching ${url}:`, error);
+    const durationMs = Date.now() - startTime;
+    console.error(`[Firecrawl] Exception for ${url} (${durationMs}ms):`, error);
     return {
       url,
       status: "failed",
@@ -100,11 +120,18 @@ export async function fetchPages(
   delayMs: number = 500
 ): Promise<FetchedPage[]> {
   const results: FetchedPage[] = [];
+  const totalBatches = Math.ceil(urls.length / maxConcurrent);
+
+  console.log(`\n========== FIRECRAWL BATCH FETCH START ==========`);
+  console.log(`URLs to fetch: ${urls.length}`);
+  console.log(`Batch size: ${maxConcurrent}, Total batches: ${totalBatches}`);
+  console.log(`URLs: ${urls.map(u => u.substring(0, 60) + (u.length > 60 ? "..." : "")).join("\n       ")}`);
 
   for (let i = 0; i < urls.length; i += maxConcurrent) {
     const batch = urls.slice(i, i + maxConcurrent);
+    const batchNum = Math.floor(i / maxConcurrent) + 1;
     
-    console.log(`Fetching batch ${Math.floor(i / maxConcurrent) + 1}/${Math.ceil(urls.length / maxConcurrent)}: ${batch.length} pages`);
+    console.log(`\n--- Firecrawl Batch ${batchNum}/${totalBatches} ---`);
 
     const batchPromises = batch.map(url => fetchPage(url));
     const batchResults = await Promise.all(batchPromises);
@@ -120,7 +147,20 @@ export async function fetchPages(
   const failed = results.filter(r => r.status === "failed").length;
   const blocked = results.filter(r => r.status === "blocked").length;
 
-  console.log(`Fetch complete: ${successful} success, ${blocked} blocked, ${failed} failed out of ${urls.length} total`);
+  const totalContentLength = results
+    .filter(r => r.content)
+    .reduce((sum, r) => sum + (r.content?.length || 0), 0);
+
+  console.log(`\n========== FIRECRAWL BATCH FETCH SUMMARY ==========`);
+  console.log(`Results: ${successful} success, ${blocked} blocked, ${failed} failed out of ${urls.length} total`);
+  console.log(`Total content scraped: ${(totalContentLength / 1024).toFixed(1)} KB`);
+  
+  for (const result of results) {
+    const status = result.status === "success" ? "OK" : result.status === "blocked" ? "BLOCKED" : "FAILED";
+    const contentLen = result.content?.length || 0;
+    console.log(`  [${status}] ${result.url.substring(0, 70)}${result.url.length > 70 ? "..." : ""} (${contentLen} chars)`);
+  }
+  console.log(`===================================================\n`);
 
   return results;
 }
