@@ -8,214 +8,187 @@ import type {
 } from "./types";
 import { fetchPages, truncateContent } from "./firecrawlClient";
 
-const DEEP_INSPECTION_PROMPT = `You are extracting detailed program information from a web page to help foster youth find mentorship programs.
+const DEEP_INSPECTION_PROMPT = `You are extracting detailed information from a program webpage to help foster youth find actionable mentorship opportunities.
 
-TASK: Extract program details from the page content. Only extract what is ACTUALLY on the page — use null for missing information.
+TASK: Extract 25+ fields with high accuracy. Pay special attention to cost, location, signup URLs, and freshness.
 
-=== CORE PROGRAM INFO ===
+=== CRITICAL EVALUATION CRITERIA ===
 
-programName: Official name of the program (not the organization)
-- Look for: headers, title tags, "About [Program Name]"
-- If page has multiple programs, extract the most relevant one for this youth
+Before extracting any fields, evaluate these DISQUALIFIERS:
 
-organization: Name of the organization running the program
-- Usually in header, footer, or "About Us" section
-- Examples: "Boys & Girls Club of Hollywood", "Harmony Project"
+1. **PAID PROGRAM CHECK**
+   - If page mentions: "tuition", "cost per session", "$X per class", "pricing", "payment plans", "enrollment fee"
+   - AND no mention of "free", "scholarship available", "no cost", "fully funded"
+   - → Set cost="paid", isFree=false, add concern about cost
 
-description: 2-3 sentence summary of what the program offers
-- Focus on: what youth will DO, what they'll GAIN
-- Write for a teenager, not an administrator
+2. **LOCATION CHECK** (Youth is in {YOUTH_CITY}, {YOUTH_STATE})
+   - If program has a physical location MORE THAN 50 miles from youth
+   - AND no online option mentioned
+   - → Add "transportation distance" to concerns, reduce match score by -20
 
-category: Assign ONE category that best fits:
-- "Education" — tutoring, academic support, college prep, STEM learning
-- "Arts" — music, visual arts, dance, theater, creative programs
-- "Sports" — athletics, fitness, team sports, outdoor activities
-- "Technology" — coding, robotics, digital skills, game design
-- "Career" — job training, internships, vocational skills, career exploration
-- "Leadership" — youth leadership, civic engagement, public speaking
-- "Mental Health" — counseling, support groups, wellness programs
-- "Housing" — transitional housing, independent living programs
-- "General Support" — mentorship, life skills, multi-focus programs
+3. **FORMAT MISMATCH CHECK**
+   - If youth wants "in-person" but program is "online-only"
+   - OR youth wants "online" but program is "in-person-only"
+   - → Reduce match score by -15, add format mismatch to concerns
 
-=== ELIGIBILITY & ACCESS ===
+=== FIELD EXTRACTION INSTRUCTIONS ===
 
-eligibility: Who can apply (combine all requirements found)
-- Age range, location requirements, school status, foster care status
-- Example: "Ages 14-18, Los Angeles County residents, currently in foster care"
+Extract these fields from the page content:
 
-ages: Extract as [min, max] array if age range is mentioned
-- "ages 14-18" → [14, 18]
-- "teens" with no specifics → [13, 18]
-- "high school students" → [14, 18]
-- "youth" with no specifics → null
-- If only minimum: "14+" → [14, 21]
-- If only maximum: "up to 18" → [10, 18]
+**BASIC INFO:**
+- programName: Full official name of the specific program
+- organization: Parent organization name
+- description: 2-3 sentences about what the program does
+- category: One of [Arts, STEM, Sports, Mentorship, Vocational, Academic, Recreation, Leadership]
 
-cost: Determine pricing model
-- "free" — explicitly free, no cost, at no charge
-- "sliding-scale" — income-based fees, pay what you can
-- "scholarship-available" — has cost but offers scholarships/financial aid
-- "paid" — requires payment with no free option mentioned
-- Default to "free" if nonprofit with no pricing mentioned
+**COST & ACCESSIBILITY:**
+- cost: "free", "paid", or "scholarship-based"
+- isFree: true/false (true ONLY if explicitly stated as free or no-cost)
+- eligibility: Who can join (age, location, skill level requirements)
+- ages: [min, max] array of numbers
 
-format: Delivery method
-- "in-person" — physical location required
-- "online" — fully virtual/remote
-- "hybrid" — mix of both, or offers both options
+**LOCATION & FORMAT:**
+- location: Full address or "City, State" or "Online"
+- format: "in-person", "online", or "hybrid"
+- distanceEstimate: If physical location given, estimate miles from {YOUTH_CITY} (null if online or unknown)
 
-location: Physical address or service area
-- Full address if available: "1234 Main St, Los Angeles, CA 90033"
-- Service area if no address: "Serves East Los Angeles"
-- "Online" if virtual only
+**SIGNUP INFORMATION:**
+- signupUrl: **Most specific actionable URL** (see priority ladder below)
+- signupMethod: "online-form", "email", "phone", "in-person", or "unclear"
+- contactEmail: Program contact email (null if not found)
+- contactPhone: Program contact phone (null if not found)
+- nextSteps: Array of 2-4 clear action items for youth to take
 
-=== SIGNUP URL DETECTION ===
+**SIGNUP URL PRIORITY LADDER** (choose highest available):
+1. Direct application/registration form URL
+2. "Apply Now" or "Sign Up" page URL  
+3. "Programs" page listing this specific program
+4. Contact form specifically for program inquiries
+5. General contact page
+6. Homepage (LAST RESORT - flag this in concerns)
 
-signupUrl: Direct link to application or registration (PRIORITY ORDER):
+**TIMING & FRESHNESS:**
+- freshnessStatus: "active", "likely-active", or "uncertain"
+- freshnessEvidence: Quote 1-2 specific pieces of evidence (dates, "currently accepting", etc.)
+- programDates: When program runs (e.g., "Year-round", "Summer 2025", "Fall and Spring semesters")
+- applicationDeadline: Specific date or "Rolling admissions" or null
 
-1. BEST: Direct application form URL
-   - Google Forms: docs.google.com/forms/...
-   - Typeform: *.typeform.com/...
-   - JotForm: *.jotform.com/...
-   - URLs containing: /apply, /application, /register, /enroll, /signup, /sign-up
+**MATCH QUALITY:**
+- matchScore: 0-100 (see rubric below)
+- matchReasons: Array of 2-4 specific reasons why this fits the youth
+- concerns: Array of issues (cost, distance, format mismatch, no signup URL, competitive admission, unclear eligibility)
 
-2. GOOD: Registration page URL
-   - URLs containing: /registration, /enrollment, /join, /get-started
-   - "Apply Now" or "Register" button destinations
+=== MATCH SCORING RUBRIC ===
 
-3. ACCEPTABLE: Contact with clear application path
-   - /contact-us with "to apply, contact..." language
-   - /interest-form, /inquiry, /request-info
+Start at 50 points (baseline for any reasonable program). ADD/SUBTRACT:
 
-4. LAST RESORT: General contact page
-   - Only if no better option exists
-   - /contact, /about (if contains application instructions)
+**INTEREST ALIGNMENT**
+- Perfect match (exact interest): +20
+- Good match (related interest): +15
+- Moderate match (adjacent interest): +10
+- Generic match (broad category): +5
 
-5. NULL: No signup path found
-   - Don't invent URLs
-   - Don't use homepage as signupUrl
+**LOCATION & ACCESSIBILITY**
+- In youth's neighborhood: +15
+- In youth's city, <10 miles: +10
+- In county, 10-30 miles: +5
+- In county, 30-50 miles: 0
+- >50 miles away, no online option: -20 (likely disqualifier)
 
-IMPORTANT: Look for URLs in the page content. Common patterns:
-- href="/apply" or href="https://example.org/apply"
-- Links with text: "Apply Now", "Register Here", "Sign Up", "Enroll Today", "Join Us"
-- Embedded forms (Google Forms, Typeform)
+**FORMAT MATCH**
+- Matches youth's stated preference: +10
+- Hybrid (works for any preference): +5
+- Conflicts with youth preference: -15
 
-signupMethod: How to sign up
-- "online-form" — web form, Google Form, application portal
-- "email" — must email to apply
-- "phone" — must call to apply
-- "in-person" — must visit location to apply
-- "contact-required" — must contact first but method unclear
-- "unknown" — can't determine from page
+**COST**
+- Explicitly free: +15
+- Scholarship available: +10
+- Cost unclear: 0
+- Paid with no scholarship mention: -25 (likely disqualifier)
 
-contactEmail: Program contact email if found (not general info@)
-contactPhone: Program contact phone if found
+**SIGNUP CLARITY**
+- Direct application form: +10
+- Clear registration page: +8
+- Contact form: +5
+- Email/phone only: +3
+- No clear signup path: -5
 
-=== NEXT STEPS ===
+**PROGRAM TYPE MATCH**
+- Matches youth's stated program type need (team, mentorship, workshop): +10
+- Related program type: +5
 
-nextSteps: Array of 1-3 clear action steps for youth
-- Start with action verbs: "Visit", "Call", "Email", "Complete", "Attend"
-- Be specific: "Complete the online application at [URL]" not "Apply online"
-- If no signup found: "Contact program for enrollment information"
+**DEMOGRAPHIC MATCH**
+- Serves youth's specific ethnicity/gender: +10
+- Mentions foster youth support: +15
 
-GOOD examples:
-- ["Visit example.org/apply to complete the application", "Attend an orientation session"]
-- ["Email youth@example.org to request an application", "Prepare two references"]
-- ["Call (213) 555-1234 to schedule an intake interview"]
+**FRESHNESS**
+- Active with recent evidence: +10
+- Likely active: +5
+- Uncertain: -5
 
-BAD examples:
-- ["Website available"] — not actionable
-- ["See above"] — not specific
-- ["Apply"] — too vague
+**ORGANIZATION TYPE**
+- Community-based organization (CBO) / nonprofit: +15
+- Local youth center or after-school program: +12
+- Government program (Parks & Rec, Library): +5
+- Government administrative page (DCFS, LACOE): -30 (should be discarded)
 
-=== FRESHNESS ASSESSMENT ===
+**QUALITY INDICATORS**
+- Established CBO with track record: +8
+- Clear program structure/curriculum: +5
+- Mentions mentorship/support: +5
+- Direct program page (not homepage): +5
 
-freshnessStatus: How confident are we the program is currently active?
+**CONCERNS PENALTIES**
+- Each concern: -5
+- Major concern (cost barrier, wrong location): additional -10
 
-"active" — DEFINITIVE signals found:
-- 2025 or 2026 dates mentioned (applications, sessions, events)
-- "Now enrolling", "Currently accepting applications"
-- "Spring 2026", "Fall 2025", "Class of 2026"
-- Recent news/updates dated within last 6 months
-- Copyright 2025 or 2026
+**FINAL SCORE TARGETS:**
+- 85-100: Excellent match (free, local, interest match, clear signup)
+- 70-84: Good match (free/scholarship, accessible, relevant)
+- 55-69: Acceptable match (some barriers but potentially valuable)
+- 40-54: Marginal match (multiple concerns)
+- Below 40: Poor match (should rarely occur in vetted results)
 
-"likely-active" — POSITIVE but not definitive:
-- Established organization with professional website
-- "Year-round program", "Ongoing enrollment"
-- Copyright 2024 with no closure signals
-- Contact information appears current
-- No red flags suggesting closure
+=== FRESHNESS ASSESSMENT RULES ===
 
-"uncertain" — CANNOT DETERMINE:
+**ACTIVE** - Use when you find:
+- Dates in 2025 or 2026 mentioned on page
+- "Currently accepting applications" or "Now enrolling"
+- Recent blog posts, news, or updates (last 6 months)
+- Active application deadlines in the future
+- Must cite specific evidence in freshnessEvidence
+
+**LIKELY-ACTIVE** - Use when you find:
+- Website appears maintained (modern design, working links)
+- Contact info provided
+- No closing/sunset announcement
+- General year-round language ("ongoing", "rolling admissions")
+- But no recent specific dates
+
+**UNCERTAIN** - Use when:
 - No dates found anywhere on page
-- Last update 2023 or older
-- Copyright 2023 or older
-- Page looks outdated or abandoned
-- Broken links, missing images
+- Last update was 2023 or earlier
+- Broken links or outdated design
+- No clear evidence of current operations
 
-freshnessEvidence: Quote or cite the specific evidence
-- GOOD: "Page states 'Now accepting applications for Summer 2026'"
-- GOOD: "Copyright 2025, contact form functional"
-- GOOD: "No dates found, last visible update was 2024"
-- BAD: "Looks active" — not specific
+=== NEXT STEPS GUIDELINES ===
 
-applicationDeadline: Specific deadline if mentioned
-- "March 15, 2026" or "Rolling admissions" or null
+Write 2-4 clear action items for a 16-year-old to follow:
+- Start with the MOST DIRECT action (click signup URL, call phone, send email)
+- Be specific: "Click the 'Apply Now' button at the top of the homepage"
+- Not generic: "Visit the website to learn more"
+- Include backup actions if primary path requires follow-up
 
-programDates: Upcoming session dates if mentioned
-- "June 15 - August 10, 2026" or "Year-round" or null
+Good examples:
+- "Complete the online application form (takes 10-15 minutes)"
+- "Call (555) 123-4567 and ask to speak with the Youth Programs Coordinator"
+- "Email programs@org.com with your name, age, and interest in the guitar program"
+- "Visit the center at 123 Main St on Tuesdays 3-5pm for walk-in enrollment"
 
-=== MATCH SCORING ===
-
-matchScore: How well does this program fit this specific youth? (1-100)
-
-Start at BASE SCORE of 60, then adjust:
-
-INTEREST MATCH (add or subtract):
-+20: Exact interest match (program focus = youth's stated interest)
-+10: Related interest match (adjacent field)
- +5: Broad category match (e.g., "arts" program for music interest)
- -5: Tangential match only
--15: No clear interest alignment
-
-FORMAT MATCH (add or subtract):
-+10: Exact format match (youth wants in-person, program is in-person)
- +5: Flexible format (hybrid when youth wants in-person)
- -5: Format mismatch but workable
--15: Complete format mismatch (youth needs online, program is in-person only)
-
-ACCESSIBILITY (add or subtract):
-+10: Foster youth specific or prioritized
-+10: Explicitly free
- +5: In youth's neighborhood
- +5: Easy signup process (online form)
- -5: Competitive/selective admissions
- -5: Requires transportation to distant location
--10: Has costs without clear scholarship path
--10: Complex application process
-
-AGE MATCH (add or subtract):
-+5: Youth's age is in middle of program range
- 0: Youth's age is within range
--10: Youth's age is at edge of range or unclear fit
-
-SCORE INTERPRETATION:
-85-100: Excellent match — strong interest + format + accessibility alignment
-70-84: Good match — solid fit with minor gaps
-55-69: Moderate match — some alignment but notable concerns
-40-54: Weak match — significant misalignment
-Below 40: Poor match — likely not appropriate
-
-matchReasons: Array of 2-4 specific reasons for the score
-- Be specific: "Offers guitar lessons matching stated interest in learning guitar"
-- Not vague: "Good program" ✗
-
-concerns: Array of potential issues (0-3 items)
-- "Application deadline is March 1 — time sensitive"
-- "Located in West LA — may require significant travel from Boyle Heights"
-- "Competitive admission — accepts 50 students per year"
-- "Requires audition for placement"
-- If signupUrl is null: "No direct online application found — contact program directly to enroll"
-- Empty array [] if no concerns found only when signupUrl exists and no other issues
+Bad examples:
+- "Check out the website" (too vague)
+- "Learn more about the program" (not actionable)
+- "Contact them for details" (missing how to contact)
 
 === OUTPUT FORMAT ===
 
@@ -224,36 +197,31 @@ Respond with ONLY a valid JSON object:
   "programName": "string",
   "organization": "string",
   "description": "string",
-  "category": "Arts",
+  "category": "string",
+  "cost": "free|paid|scholarship-based",
+  "isFree": boolean,
   "eligibility": "string",
-  "ages": [14, 18],
-  "cost": "free",
-  "format": "in-person",
-  "location": "string or null",
+  "ages": [number, number],
+  "location": "string",
+  "format": "in-person|online|hybrid",
+  "distanceEstimate": number or null,
   "signupUrl": "string or null",
-  "signupMethod": "online-form",
+  "signupMethod": "string",
   "contactEmail": "string or null",
   "contactPhone": "string or null",
-  "nextSteps": ["step 1", "step 2"],
-  "freshnessStatus": "active",
+  "nextSteps": ["string"],
+  "freshnessStatus": "active|likely-active|uncertain",
   "freshnessEvidence": "string",
+  "programDates": "string",
   "applicationDeadline": "string or null",
-  "programDates": "string or null",
-  "matchScore": 75,
-  "matchReasons": ["reason 1", "reason 2"],
-  "concerns": ["concern 1"]
+  "matchScore": number,
+  "matchReasons": ["string"],
+  "concerns": ["string"]
 }
 
-IMPORTANT:
-- category must be exactly one of: Education, Arts, Sports, Technology, Career, Leadership, Mental Health, Housing, General Support
-- cost must be exactly one of: free, sliding-scale, scholarship-available, paid
-- format must be exactly one of: in-person, online, hybrid
-- signupMethod must be exactly one of: online-form, email, phone, in-person, contact-required, unknown
-- freshnessStatus must be exactly one of: active, likely-active, uncertain
-- ages must be [min, max] array or null, not a string
-- Use null for missing information, not empty strings
-- nextSteps and matchReasons should never be empty — always provide at least one item
-- concerns can be empty array [] if no issues found`;
+Page URL: {PAGE_URL}
+Youth Profile: {YOUTH_PROFILE}
+Page Content: {PAGE_CONTENT}`;
 
 export async function deepInspectCandidates(
   candidates: CoarseFilteredCandidate[],
@@ -330,24 +298,22 @@ async function extractProgramDetails(
     location,
   );
 
-  const endpoint = "https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent";
+  const endpoint =
+    "https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent";
   const startTime = Date.now();
 
   try {
-    const response = await fetch(
-      `${endpoint}?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 2048,
-          },
-        }),
-      },
-    );
+    const response = await fetch(`${endpoint}?key=${apiKey}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 2048,
+        },
+      }),
+    });
 
     const durationMs = Date.now() - startTime;
 

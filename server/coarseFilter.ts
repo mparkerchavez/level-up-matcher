@@ -7,94 +7,155 @@ import type {
   LocationContext,
 } from "./types";
 
-const COARSE_FILTER_PROMPT = `You are filtering Google search results to find legitimate programs for foster youth.
+const COARSE_FILTER_PROMPT = `You are filtering Google search results to find FREE, LOCAL, COMMUNITY-BASED ORGANIZATION programs for foster youth.
 
-TASK: For each search result, decide KEEP or DISCARD, assign a score (1-100) and category for keeps.
+CRITICAL: You MUST discard 30-50% of results. Most results are not what we need.
 
-=== DISCARD CRITERIA (filter these OUT) ===
+=== GOLD STANDARD RESULTS ===
 
-Immediately DISCARD if the result is:
-- DIRECTORY DOMAIN: yelp.com, youtube.com, greatnonprofits.org, idealist.org, guidestar.org, charitynavigator.org, volunteermatch.org (these list programs, they ARE NOT programs)
-- NEWS ARTICLE: Headlines like "Local nonprofit helps...", news site domains (latimes.com, abc7.com)
-- LISTICLE: "Top 10 programs...", "Best programs for...", "X programs you should know"
-- PAID SERVICE: Tutoring companies, for-profit camps, subscription services, "$" in snippet
-- WRONG AGE: "early childhood", "seniors", "adults only", "ages 0-5", "21+"
-- WRONG LOCATION: Different state with no virtual option, clearly inaccessible
-- PDF/DOCUMENT: URLs ending in .pdf, "download", "printable resource"
-- SOCIAL MEDIA: facebook.com, instagram.com, twitter.com, tiktok.com posts
-- PAST EVENT: "was held", "took place in 2023", clearly expired
-- JOB POSTING: "now hiring", "job opening", "careers at"
+We are looking for organizations like:
+- Peace4Kids (peace4kids.org) - Youth mentorship CBO
+- Seen & Heard (seenandheard.org) - Foster youth support CBO
+- 826LA, Para Los Niños, Homeboy Industries, WriteGirl
+- Local chapters: YMCA of Metro LA, Boys & Girls Clubs of LA County
 
-=== KEEP CRITERIA (these pass to deep inspection) ===
+These are SPECIFIC, LOCAL, NONPROFIT organizations with DIRECT PROGRAMS.
 
-KEEP if the result appears to be:
-- A nonprofit organization's program page (.org domain)
-- A government program or resource (.gov domain, county/city sites)
-- A direct program/application page (not about page or news)
-- Age-appropriate based on snippet
-- Location-relevant OR offers online/virtual option
-- Free or scholarship-based (not primarily paid)
+=== WHAT TO DISCARD (aim for 30-50% discard rate) ===
 
-=== SCORING RUBRIC ===
+ALWAYS DISCARD these types of results:
 
-Start at BASE SCORE of 65, then adjust:
+**1. GOVERNMENT ADMINISTRATIVE PAGES (highest priority to discard)**
+- DCFS, LACOE, LA County Department pages (unless they list specific CBOs)
+- Government resource directories, foster parent recruitment
+- Keywords: "Department of", "County of", "services", "resources", "become a foster parent"
+- Exception: LA County Parks & Rec program pages (not homepage)
 
-DOMAIN SIGNALS (add or subtract):
-+15: .gov domain (government program)
-+10: .org domain (likely nonprofit)
-+10: Known org (YMCA, Boys & Girls Club, Big Brothers Big Sisters, 4-H, United Way)
- +5: .edu domain (school/university program)
- -5: .com domain (needs stronger content signals to keep)
--10: Suspicious domain (unfamiliar, generic)
+**2. WRONG ORGANIZATION TYPE**
+- Animal services, libraries (unless specific program), voting centers
+- Government departments: DPSS, DCFS, DMH (mental health)
+- Wrong focus: "foster parent" recruitment, adoption services, professional development
 
-CONTENT SIGNALS (add or subtract):
-+15: Foster-specific language ("foster youth", "foster care", "child welfare", "DCFS")
-+10: Exact interest match (snippet mentions youth's specific interest)
-+10: Free explicitly stated ("free", "no cost", "at no charge")
- +5: Age range matches ("teens", "youth", "ages 14-18", "high school")
- +5: Location match (neighborhood or city mentioned)
- +5: Program-type language ("enroll", "register", "apply", "sign up", "join")
- -5: Vague snippet (can't tell what program offers)
--10: Mixed signals (might be paid, might be wrong age)
--15: Likely promotional (marketing language, "best", "top rated")
+**3. PAID PROGRAMS / MARKETPLACES**
+- Sites charging per class: Outschool, Coursera, Udemy, TakeLessons
+- Private studios with tuition
+- Keywords: "$", "tuition", "cost per session", "enrollment fee"
 
-SCORE RANGES:
-85-100: Strong candidate — clear nonprofit, foster-specific or exact match, right location
-70-84: Good candidate — relevant nonprofit, partial match, worth inspecting
-50-69: Weak candidate — possibly relevant but unclear, inspect if slots available
-Below 50: Should be DISCARD, not KEEP
+**4. WRONG LOCATION**
+- Programs clearly in other states (Durham NC, Seattle WA, Austin TX)
+- Programs >100 miles from Los Angeles County
+- National organization homepages (not local chapters)
 
-=== CATEGORY ASSIGNMENT ===
+**5. LIST SITES / TOURISM SITES**
+- "Things to do with teens in LA" - TripSavvy, LA Traveler blogs
+- "Top 10 programs" listicles
+- Yelp, directory listings
 
-Assign ONE category based on the PRIMARY reason it passed:
-- "foster-specific": Contains foster/child welfare language (highest priority)
-- "government": .gov domain or government agency program
-- "known-org": YMCA, Boys & Girls Club, Big Brothers Big Sisters, etc.
-- "interest-match": Matches youth's stated interests
-- "location-match": Strong location relevance (neighborhood-level match)
+**6. NEWS / INFORMATIONAL**
+- News articles, press releases, "how to" guides
+- "What is foster care", "Learn about programs"
 
-Priority order: foster-specific > government > known-org > interest-match > location-match
+**7. ADMINISTRATIVE / NON-PROGRAM PAGES**
+- Job postings, donation pages, volunteer recruitment
+- "About us", "Our staff", "Contact us" pages
+
+=== WHAT TO KEEP ===
+
+KEEP results that appear to be:
+- **Nonprofit/CBO websites**: .org domains, nonprofit mentioned in snippet
+- **Specific program pages**: "[Program name] at [CBO name]"
+- **Local chapters**: YMCA of Metro LA, BGC of LA County (not national)
+- **Community centers**: Neighborhood centers with youth programs
+- **Interest match**: Mentions the youth's specific interest
+- **Foster-youth focused**: Explicitly serves foster youth
+
+=== SCORING RUBRIC (for KEEP decisions only) ===
+
+Start at 50 points (baseline). ADD points:
+
+**CBO INDICATORS (+20 points)**
+- .org domain OR "nonprofit" in title/snippet
+- Specific organization name (not "Department" or "County")
+- Community organization, youth center, after-school program
+
+**FOSTER-SPECIFIC (+20 points)**
+- Title/snippet mentions "foster youth", "foster care"
+
+**LOCAL SPECIFICITY (+15 points)**
+- Mentions youth's neighborhood: Boyle Heights, East LA, South LA
+- Local chapter: "YMCA of Metro LA", "Boys & Girls Clubs LA County"
+
+**INTEREST MATCH (+15 points)**
+- Mentions youth's primary interest in title/snippet
+
+**PROGRAM TYPE MATCH (+10 points)**
+- Mentions: mentorship, workshop, lessons, club, team, program
+
+**QUALITY SIGNALS (+5 points each, max +15)**
+- Contact info in snippet
+- "Free" or "no cost" mentioned
+- Recent dates (2024-2026)
+- Specific address or location
+
+**DEDUCTIONS:**
+- Government page: -30 points (likely administrative, not direct program)
+- National org homepage: -20 points (not local)
+- Library/general facility: -10 points (unless specific program mentioned)
+
+**TARGET SCORE DISTRIBUTION:**
+- 85-100: CBO + interest match + local (rare - maybe 5-10% of results)
+- 70-84: CBO + local OR interest match (good - maybe 15-20%)
+- 55-69: Possibly relevant but generic (acceptable - maybe 20-25%)
+- 50-54: Marginal (borderline - maybe 10-15%)
+- <50: DISCARD (aim for 30-50% in this category)
+
+=== SPECIAL HANDLING ===
+
+**Government pages:**
+- DCFS, LACOE, LA County homepages → DISCARD
+- Exception: LA County Parks & Rec specific program page → KEEP 60
+
+**YMCA / Boys & Girls Clubs:**
+- National homepage (ymca.com, bgca.org) → DISCARD
+- Local chapter (ymcala.org, bgcgla.org) → KEEP 75+
+
+**Libraries:**
+- Library homepage → DISCARD
+- Specific library program page → KEEP 60
 
 === OUTPUT FORMAT ===
 
-Respond with ONLY a valid JSON array:
-[
-  {"index": 1, "decision": "keep", "reason": "YMCA youth program page", "score": 82, "category": "known-org"},
-  {"index": 2, "decision": "discard", "reason": "news article about programs"},
-  {"index": 3, "decision": "keep", "reason": ".org with free coding program for teens", "score": 71, "category": "interest-match"}
-]
+For each result, respond with:
+KEEP [score] - [2-3 word reason]
+or
+DISCARD - [2-3 word reason]
 
-IMPORTANT:
-- Every result must have a decision
-- "keep" results must have score (50-100) and category
-- "discard" results need only decision and reason
-- Reason should be brief (under 10 words)
-- Index corresponds to the result number provided`;
+Examples:
+KEEP 92 - music CBO Boyle Heights
+KEEP 78 - youth mentorship nonprofit LA
+KEEP 65 - local YMCA chapter
+KEEP 58 - general youth program
+DISCARD - government resource page
+DISCARD - animal services wrong focus
+DISCARD - paid marketplace
+DISCARD - tourism blog list
+DISCARD - national org homepage
+
+IMPORTANT: Aim to DISCARD 30-50% of results. Be selective. Most results are NOT what we need.
+
+Results to evaluate:
+{RESULTS}
+
+Respond with one line per result, in the same order.`;
 
 interface BatchResult {
   candidates: CoarseFilteredCandidate[];
   discarded: Array<{ url: string; reason: string }>;
-  parseStatus: "success" | "fallback_api_error" | "fallback_parse_error" | "fallback_exception";
+  parseStatus:
+    | "success"
+    | "fallback_api_error"
+    | "fallback_parse_error"
+    | "fallback_exception";
   batchIndex: number;
   batchSize: number;
 }
@@ -110,11 +171,15 @@ export async function coarseFilterResults(
   const apiKey = process.env.GEMINI_API_KEY;
 
   console.log(`\n========== COARSE FILTER START ==========`);
-  console.log(`Session: ${sessionId || 'no-session'}, Iteration: ${iteration || 1}`);
+  console.log(
+    `Session: ${sessionId || "no-session"}, Iteration: ${iteration || 1}`,
+  );
   console.log(`Input: ${results.length} raw results to filter`);
 
   if (!apiKey) {
-    console.error("GEMINI_API_KEY not found - FALLBACK: keeping all results with score 50");
+    console.error(
+      "GEMINI_API_KEY not found - FALLBACK: keeping all results with score 50",
+    );
     return {
       candidates: results.map((r) => ({
         url: r.url,
@@ -135,14 +200,18 @@ export async function coarseFilterResults(
   const batchResults: BatchResult[] = [];
 
   const totalBatches = Math.ceil(results.length / BATCH_SIZE);
-  console.log(`Processing ${totalBatches} batches of up to ${BATCH_SIZE} results each`);
+  console.log(
+    `Processing ${totalBatches} batches of up to ${BATCH_SIZE} results each`,
+  );
 
   for (let i = 0; i < results.length; i += BATCH_SIZE) {
     const batchIndex = Math.floor(i / BATCH_SIZE) + 1;
     const batch = results.slice(i, i + BATCH_SIZE);
-    
-    console.log(`\n--- Batch ${batchIndex}/${totalBatches} (${batch.length} results) ---`);
-    
+
+    console.log(
+      `\n--- Batch ${batchIndex}/${totalBatches} (${batch.length} results) ---`,
+    );
+
     const batchResult = await filterBatch(
       batch,
       input,
@@ -157,8 +226,10 @@ export async function coarseFilterResults(
     batchResults.push(batchResult);
     allCandidates.push(...batchResult.candidates);
     allDiscarded.push(...batchResult.discarded);
-    
-    console.log(`Batch ${batchIndex} result: ${batchResult.candidates.length} kept, ${batchResult.discarded.length} discarded [${batchResult.parseStatus}]`);
+
+    console.log(
+      `Batch ${batchIndex} result: ${batchResult.candidates.length} kept, ${batchResult.discarded.length} discarded [${batchResult.parseStatus}]`,
+    );
   }
 
   allCandidates.sort((a, b) => b.coarseScore - a.coarseScore);
@@ -167,7 +238,7 @@ export async function coarseFilterResults(
 
   const categoryBreakdown: Record<string, number> = {};
   const scoreRanges = { high: 0, medium: 0, low: 0 };
-  
+
   for (const c of allCandidates) {
     categoryBreakdown[c.dominated] = (categoryBreakdown[c.dominated] || 0) + 1;
     if (c.coarseScore >= 80) scoreRanges.high++;
@@ -175,17 +246,27 @@ export async function coarseFilterResults(
     else scoreRanges.low++;
   }
 
-  const fallbackBatches = batchResults.filter(b => b.parseStatus !== "success");
-  
+  const fallbackBatches = batchResults.filter(
+    (b) => b.parseStatus !== "success",
+  );
+
   console.log(`\n========== COARSE FILTER SUMMARY ==========`);
-  console.log(`Total: ${allCandidates.length} candidates, ${allDiscarded.length} discarded`);
-  console.log(`Batches with fallback: ${fallbackBatches.length}/${totalBatches}`);
+  console.log(
+    `Total: ${allCandidates.length} candidates, ${allDiscarded.length} discarded`,
+  );
+  console.log(
+    `Batches with fallback: ${fallbackBatches.length}/${totalBatches}`,
+  );
   if (fallbackBatches.length > 0) {
-    console.log(`  Fallback reasons: ${fallbackBatches.map(b => `Batch ${b.batchIndex}: ${b.parseStatus}`).join(", ")}`);
+    console.log(
+      `  Fallback reasons: ${fallbackBatches.map((b) => `Batch ${b.batchIndex}: ${b.parseStatus}`).join(", ")}`,
+    );
   }
-  console.log(`Score distribution: High(80+): ${scoreRanges.high}, Medium(60-79): ${scoreRanges.medium}, Low(<60): ${scoreRanges.low}`);
+  console.log(
+    `Score distribution: High(80+): ${scoreRanges.high}, Medium(60-79): ${scoreRanges.medium}, Low(<60): ${scoreRanges.low}`,
+  );
   console.log(`Category breakdown: ${JSON.stringify(categoryBreakdown)}`);
-  
+
   if (allDiscarded.length > 0) {
     const discardReasons: Record<string, number> = {};
     for (const d of allDiscarded) {
@@ -259,7 +340,9 @@ Respond with a JSON array where each element corresponds to a result:
     const durationMs = Date.now() - startTime;
 
     if (!response.ok) {
-      console.error(`Gemini coarse filter error: ${response.status} - FALLBACK: keeping all ${batch.length} results`);
+      console.error(
+        `Gemini coarse filter error: ${response.status} - FALLBACK: keeping all ${batch.length} results`,
+      );
       if (sessionId) {
         const { logApiCall } = await import("./searchStorage");
         await logApiCall(sessionId, "gemini", endpoint, false, {
@@ -267,7 +350,11 @@ Respond with a JSON array where each element corresponds to a result:
           errorMessage: `HTTP ${response.status}`,
           durationMs,
           iteration,
-          metadata: { purpose: "coarse_filter", batchSize: batch.length, fallbackReason: "api_error" },
+          metadata: {
+            purpose: "coarse_filter",
+            batchSize: batch.length,
+            fallbackReason: "api_error",
+          },
         });
       }
       return {
@@ -300,8 +387,12 @@ Respond with a JSON array where each element corresponds to a result:
 
     const jsonMatch = textResponse.match(/\[[\s\S]*\]/);
     if (!jsonMatch) {
-      console.error(`Could not parse coarse filter response - FALLBACK: keeping all ${batch.length} results`);
-      console.error(`Raw response (first 500 chars): ${textResponse.substring(0, 500)}`);
+      console.error(
+        `Could not parse coarse filter response - FALLBACK: keeping all ${batch.length} results`,
+      );
+      console.error(
+        `Raw response (first 500 chars): ${textResponse.substring(0, 500)}`,
+      );
       return {
         candidates: batch.map((r) => ({
           url: r.url,
@@ -343,22 +434,44 @@ Respond with a JSON array where each element corresponds to a result:
       }
     }
 
-    console.log(`  Gemini decisions: ${candidates.length} keep, ${discarded.length} discard`);
+    console.log(
+      `  Gemini decisions: ${candidates.length} keep, ${discarded.length} discard`,
+    );
     if (discarded.length > 0) {
-      console.log(`  Discarded URLs: ${discarded.slice(0, 3).map(d => `${d.url.substring(0, 50)}... (${d.reason})`).join(", ")}${discarded.length > 3 ? ` +${discarded.length - 3} more` : ""}`);
+      console.log(
+        `  Discarded URLs: ${discarded
+          .slice(0, 3)
+          .map((d) => `${d.url.substring(0, 50)}... (${d.reason})`)
+          .join(
+            ", ",
+          )}${discarded.length > 3 ? ` +${discarded.length - 3} more` : ""}`,
+      );
     }
 
-    return { candidates, discarded, parseStatus: "success", batchIndex, batchSize: batch.length };
+    return {
+      candidates,
+      discarded,
+      parseStatus: "success",
+      batchIndex,
+      batchSize: batch.length,
+    };
   } catch (error) {
     const durationMs = Date.now() - startTime;
-    console.error(`Error in coarse filter batch - FALLBACK: keeping all ${batch.length} results`, error);
+    console.error(
+      `Error in coarse filter batch - FALLBACK: keeping all ${batch.length} results`,
+      error,
+    );
     if (sessionId) {
       const { logApiCall } = await import("./searchStorage");
       await logApiCall(sessionId, "gemini", endpoint, false, {
         errorMessage: error instanceof Error ? error.message : String(error),
         durationMs,
         iteration,
-        metadata: { purpose: "coarse_filter", batchSize: batch.length, fallbackReason: "exception" },
+        metadata: {
+          purpose: "coarse_filter",
+          batchSize: batch.length,
+          fallbackReason: "exception",
+        },
       });
     }
     return {
