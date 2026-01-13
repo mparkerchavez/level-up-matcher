@@ -54,7 +54,7 @@ export async function findMatches(
 
   try {
     const profileTimer = new PhaseTimer(sessionId, "profile_analysis");
-    const profileAnalysis = await analyzeProfile(input);
+    const profileAnalysis = await analyzeProfile(input, sessionId);
     await profileTimer.complete({ interestsCount: profileAnalysis.combined?.searchInterests?.length || 0 });
 
     await updateSearchSession(sessionId, {

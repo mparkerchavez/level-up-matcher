@@ -93,7 +93,8 @@ IMPORTANT:
 - mentorNeeds is a string or null, not an array`;
 
 export async function analyzeProfile(
-  input: YouthProfileInput
+  input: YouthProfileInput,
+  sessionId?: string
 ): Promise<ProfileAnalysis> {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -103,10 +104,12 @@ export async function analyzeProfile(
   }
 
   const prompt = buildAnalysisPrompt(input);
+  const endpoint = "https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent";
+  const startTime = Date.now();
 
   try {
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent?key=${apiKey}`,
+      `${endpoint}?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -120,13 +123,32 @@ export async function analyzeProfile(
       }
     );
 
+    const durationMs = Date.now() - startTime;
+
     if (!response.ok) {
       console.error(`Gemini profile analysis error: ${response.status}`);
+      if (sessionId) {
+        const { logApiCall } = await import("./searchStorage");
+        await logApiCall(sessionId, "gemini", endpoint, false, {
+          statusCode: response.status,
+          errorMessage: `HTTP ${response.status}`,
+          durationMs,
+        });
+      }
       return getDefaultProfileAnalysis(input);
     }
 
     const data = await response.json();
     const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+
+    if (sessionId) {
+      const { logApiCall } = await import("./searchStorage");
+      await logApiCall(sessionId, "gemini", endpoint, true, {
+        statusCode: response.status,
+        durationMs,
+        metadata: { purpose: "profile_analysis" },
+      });
+    }
 
     const jsonMatch = textResponse.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
@@ -137,7 +159,15 @@ export async function analyzeProfile(
     const parsed = JSON.parse(jsonMatch[0]);
     return validateAndNormalizeAnalysis(parsed, input);
   } catch (error) {
+    const durationMs = Date.now() - startTime;
     console.error("Error in analyzeProfile:", error);
+    if (sessionId) {
+      const { logApiCall } = await import("./searchStorage");
+      await logApiCall(sessionId, "gemini", endpoint, false, {
+        errorMessage: error instanceof Error ? error.message : String(error),
+        durationMs,
+      });
+    }
     return getDefaultProfileAnalysis(input);
   }
 }

@@ -217,7 +217,8 @@ export async function generateAIQueries(
   input: YouthProfileInput,
   analysis: ProfileAnalysis,
   location: LocationContext,
-  templateQueries: string[]
+  templateQueries: string[],
+  sessionId?: string
 ): Promise<string[]> {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -227,10 +228,12 @@ export async function generateAIQueries(
   }
 
   const prompt = buildAIQueryPrompt(input, analysis, location, templateQueries);
+  const endpoint = "https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent";
+  const startTime = Date.now();
 
   try {
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent?key=${apiKey}`,
+      `${endpoint}?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -244,13 +247,33 @@ export async function generateAIQueries(
       }
     );
 
+    const durationMs = Date.now() - startTime;
+
     if (!response.ok) {
       console.error(`Gemini query generation error: ${response.status}`);
+      if (sessionId) {
+        const { logApiCall } = await import("./searchStorage");
+        await logApiCall(sessionId, "gemini", endpoint, false, {
+          statusCode: response.status,
+          errorMessage: `HTTP ${response.status}`,
+          durationMs,
+          metadata: { purpose: "query_generation" },
+        });
+      }
       return getDefaultAIQueries(analysis, location);
     }
 
     const data = await response.json();
     const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+
+    if (sessionId) {
+      const { logApiCall } = await import("./searchStorage");
+      await logApiCall(sessionId, "gemini", endpoint, true, {
+        statusCode: response.status,
+        durationMs,
+        metadata: { purpose: "query_generation" },
+      });
+    }
 
     const jsonMatch = textResponse.match(/\[[\s\S]*\]/);
     if (!jsonMatch) {
@@ -266,7 +289,16 @@ export async function generateAIQueries(
 
     return deduplicateQueries(queries, templateQueries);
   } catch (error) {
+    const durationMs = Date.now() - startTime;
     console.error("Error generating AI queries:", error);
+    if (sessionId) {
+      const { logApiCall } = await import("./searchStorage");
+      await logApiCall(sessionId, "gemini", endpoint, false, {
+        errorMessage: error instanceof Error ? error.message : String(error),
+        durationMs,
+        metadata: { purpose: "query_generation" },
+      });
+    }
     return getDefaultAIQueries(analysis, location);
   }
 }
@@ -379,7 +411,7 @@ export async function generateAllQueries(
   const templateQueries = buildTemplateQueries(input, analysis, location);
   console.log(`Generated ${templateQueries.length} template queries`);
 
-  const aiQueries = await generateAIQueries(input, analysis, location, templateQueries);
+  const aiQueries = await generateAIQueries(input, analysis, location, templateQueries, sessionId);
   console.log(`Generated ${aiQueries.length} AI queries`);
 
   if (sessionId) {

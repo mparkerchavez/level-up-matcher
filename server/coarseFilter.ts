@@ -95,7 +95,9 @@ export async function coarseFilterResults(
   results: SearchResult[],
   input: YouthProfileInput,
   analysis: ProfileAnalysis,
-  location: LocationContext
+  location: LocationContext,
+  sessionId?: string,
+  iteration?: number
 ): Promise<CoarseFilterResult> {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -121,7 +123,7 @@ export async function coarseFilterResults(
 
   for (let i = 0; i < results.length; i += BATCH_SIZE) {
     const batch = results.slice(i, i + BATCH_SIZE);
-    const batchResult = await filterBatch(batch, input, analysis, location, apiKey);
+    const batchResult = await filterBatch(batch, input, analysis, location, apiKey, sessionId, iteration);
     
     allCandidates.push(...batchResult.candidates);
     allDiscarded.push(...batchResult.discarded);
@@ -146,7 +148,9 @@ async function filterBatch(
   input: YouthProfileInput,
   analysis: ProfileAnalysis,
   location: LocationContext,
-  apiKey: string
+  apiKey: string,
+  sessionId?: string,
+  iteration?: number
 ): Promise<{ candidates: CoarseFilteredCandidate[]; discarded: Array<{ url: string; reason: string }> }> {
   const resultsText = batch
     .map((r, i) => `[${i + 1}] Title: ${r.title}\n    URL: ${r.url}\n    Snippet: ${r.snippet}`)
@@ -170,9 +174,12 @@ Respond with a JSON array where each element corresponds to a result:
   ...
 ]`;
 
+  const endpoint = "https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent";
+  const startTime = Date.now();
+
   try {
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent?key=${apiKey}`,
+      `${endpoint}?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -186,8 +193,20 @@ Respond with a JSON array where each element corresponds to a result:
       }
     );
 
+    const durationMs = Date.now() - startTime;
+
     if (!response.ok) {
       console.error(`Gemini coarse filter error: ${response.status}`);
+      if (sessionId) {
+        const { logApiCall } = await import("./searchStorage");
+        await logApiCall(sessionId, "gemini", endpoint, false, {
+          statusCode: response.status,
+          errorMessage: `HTTP ${response.status}`,
+          durationMs,
+          iteration,
+          metadata: { purpose: "coarse_filter", batchSize: batch.length },
+        });
+      }
       return {
         candidates: batch.map(r => ({
           url: r.url,
@@ -202,6 +221,16 @@ Respond with a JSON array where each element corresponds to a result:
 
     const data = await response.json();
     const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+
+    if (sessionId) {
+      const { logApiCall } = await import("./searchStorage");
+      await logApiCall(sessionId, "gemini", endpoint, true, {
+        statusCode: response.status,
+        durationMs,
+        iteration,
+        metadata: { purpose: "coarse_filter", batchSize: batch.length },
+      });
+    }
 
     const jsonMatch = textResponse.match(/\[[\s\S]*\]/);
     if (!jsonMatch) {
@@ -246,7 +275,17 @@ Respond with a JSON array where each element corresponds to a result:
 
     return { candidates, discarded };
   } catch (error) {
+    const durationMs = Date.now() - startTime;
     console.error("Error in coarse filter batch:", error);
+    if (sessionId) {
+      const { logApiCall } = await import("./searchStorage");
+      await logApiCall(sessionId, "gemini", endpoint, false, {
+        errorMessage: error instanceof Error ? error.message : String(error),
+        durationMs,
+        iteration,
+        metadata: { purpose: "coarse_filter", batchSize: batch.length },
+      });
+    }
     return {
       candidates: batch.map(r => ({
         url: r.url,

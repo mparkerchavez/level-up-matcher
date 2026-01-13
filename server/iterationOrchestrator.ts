@@ -124,7 +124,7 @@ export async function orchestrateSearch(
       templateQueries: iterationCount === 1 ? templateQueries : [],
       aiGeneratedQueries: iterationCount === 1 ? aiQueries : queriesToRun,
       totalQueries: queriesToRun.length,
-    });
+    }, sessionId, iterationCount);
     if (searchTimer) {
       await searchTimer.complete({ resultsCount: searchResults.results.length });
     }
@@ -149,7 +149,9 @@ export async function orchestrateSearch(
       searchResults.results,
       input,
       analysis,
-      location
+      location,
+      sessionId,
+      iterationCount
     );
     if (filterTimer) {
       await filterTimer.complete({
@@ -206,7 +208,9 @@ export async function orchestrateSearch(
         topCandidates,
         input,
         analysis,
-        location
+        location,
+        sessionId,
+        iterationCount
       );
       if (inspectTimer) {
         await inspectTimer.complete({
