@@ -923,6 +923,71 @@ export async function registerRoutes(
     }
   });
 
+  const checkDevApiKey = (req: any, res: any): boolean => {
+    const devKey = process.env.DEV_API_KEY;
+    if (!devKey) {
+      return true;
+    }
+    const providedKey = req.headers["x-dev-api-key"] || req.query.key;
+    if (providedKey !== devKey) {
+      res.status(401).json({ error: "Unauthorized - invalid or missing dev API key" });
+      return false;
+    }
+    return true;
+  };
+
+  app.get("/api/search-sessions/:id/export", async (req, res) => {
+    if (!checkDevApiKey(req, res)) return;
+
+    const { getSearchSessionExport } = await import("./searchStorage");
+    const { id } = req.params;
+
+    if (!id) {
+      return res.status(400).json({ error: "Session ID is required" });
+    }
+
+    try {
+      const exportData = await getSearchSessionExport(id);
+
+      if (!exportData) {
+        return res.status(404).json({ error: "Search session not found" });
+      }
+
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="search-session-${id}.json"`
+      );
+
+      return res.json(exportData);
+    } catch (error) {
+      console.error("Error exporting search session:", error);
+      return res.status(500).json({
+        error: "Failed to export search session",
+        message: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  });
+
+  app.get("/api/search-sessions", async (req, res) => {
+    if (!checkDevApiKey(req, res)) return;
+
+    const { getRecentSearchSessions } = await import("./searchStorage");
+    const requestedLimit = parseInt(req.query.limit as string) || 20;
+    const limit = Math.min(requestedLimit, 100);
+
+    try {
+      const sessions = await getRecentSearchSessions(limit);
+      return res.json({ sessions, limit });
+    } catch (error) {
+      console.error("Error fetching search sessions:", error);
+      return res.status(500).json({
+        error: "Failed to fetch search sessions",
+        message: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  });
+
   app.get("/api/health", (req, res) => {
     res.json({
       status: "healthy",
@@ -930,6 +995,8 @@ export async function registerRoutes(
       endpoints: {
         production: "/api/match-v2",
         legacy: "/api/match",
+        export: "/api/search-sessions/:id/export",
+        listSessions: "/api/search-sessions",
         test: [
           "/api/analyze-profile-v2",
           "/api/generate-queries-v2",

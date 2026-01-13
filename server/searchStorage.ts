@@ -181,3 +181,145 @@ export async function logApiCall(
     metadata: options.metadata ?? null,
   });
 }
+
+export interface SearchSessionExport {
+  session: SearchSession;
+  queries: Array<{
+    id: string;
+    queryText: string;
+    queryType: string;
+    iteration: number | null;
+    resultsCount: number | null;
+    createdAt: Date;
+  }>;
+  rawResults: Array<{
+    id: string;
+    url: string;
+    title: string | null;
+    snippet: string | null;
+    searchPosition: number | null;
+    queryId: string | null;
+    createdAt: Date;
+  }>;
+  filteredCandidates: Array<{
+    id: string;
+    url: string;
+    title: string | null;
+    snippet: string | null;
+    coarseScore: number | null;
+    dominatedCategory: string | null;
+    iteration: number | null;
+    createdAt: Date;
+  }>;
+  discardedResults: Array<{
+    id: string;
+    url: string;
+    title: string | null;
+    snippet: string | null;
+    discardReason: string;
+    iteration: number | null;
+    createdAt: Date;
+  }>;
+  finalPrograms: Array<{
+    id: string;
+    programName: string;
+    organizationName: string | null;
+    url: string;
+    signupUrl: string | null;
+    tier: string;
+    programType: string | null;
+    focusArea: string | null;
+    ageRange: string | null;
+    cost: string | null;
+    location: string | null;
+    format: string | null;
+    whyGoodFit: string | null;
+    programDetails: unknown;
+    createdAt: Date;
+  }>;
+  phaseTimings: Array<{
+    id: string;
+    phaseName: string;
+    startedAt: Date;
+    completedAt: Date | null;
+    durationMs: number | null;
+    iteration: number | null;
+    metadata: unknown;
+    createdAt: Date;
+  }>;
+  apiCallLogs: Array<{
+    id: string;
+    apiName: string;
+    endpoint: string | null;
+    success: string;
+    statusCode: number | null;
+    errorMessage: string | null;
+    durationMs: number | null;
+    iteration: number | null;
+    metadata: unknown;
+    createdAt: Date;
+  }>;
+}
+
+export async function getSearchSessionExport(
+  sessionId: string
+): Promise<SearchSessionExport | null> {
+  const [session] = await db
+    .select()
+    .from(searchSessions)
+    .where(eq(searchSessions.id, sessionId));
+
+  if (!session) {
+    return null;
+  }
+
+  const [queries, rawResults, filtered, discarded, programs, timings, apiLogs] =
+    await Promise.all([
+      db
+        .select()
+        .from(generatedQueries)
+        .where(eq(generatedQueries.sessionId, sessionId))
+        .orderBy(generatedQueries.createdAt),
+      db
+        .select()
+        .from(rawSearchResults)
+        .where(eq(rawSearchResults.sessionId, sessionId))
+        .orderBy(rawSearchResults.createdAt),
+      db
+        .select()
+        .from(filteredCandidates)
+        .where(eq(filteredCandidates.sessionId, sessionId))
+        .orderBy(filteredCandidates.createdAt),
+      db
+        .select()
+        .from(discardedResults)
+        .where(eq(discardedResults.sessionId, sessionId))
+        .orderBy(discardedResults.createdAt),
+      db
+        .select()
+        .from(finalPrograms)
+        .where(eq(finalPrograms.sessionId, sessionId))
+        .orderBy(finalPrograms.createdAt),
+      db
+        .select()
+        .from(phaseTimings)
+        .where(eq(phaseTimings.sessionId, sessionId))
+        .orderBy(phaseTimings.createdAt),
+      db
+        .select()
+        .from(apiCallLogs)
+        .where(eq(apiCallLogs.sessionId, sessionId))
+        .orderBy(apiCallLogs.createdAt),
+    ]);
+
+  return {
+    session,
+    queries,
+    rawResults,
+    filteredCandidates: filtered,
+    discardedResults: discarded,
+    finalPrograms: programs,
+    phaseTimings: timings,
+    apiCallLogs: apiLogs,
+  };
+}
