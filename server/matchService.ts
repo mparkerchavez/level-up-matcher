@@ -115,7 +115,7 @@ export async function findMatches(
 export function transformProgramForFrontend(program: Program): Program & { link: string } {
   return {
     ...program,
-    link: program.signupUrl || program.sourceUrl,
+    link: program.sourceUrl, // Always use source URL for "Learn More" - signupUrl is separate for "Apply"
   };
 }
 
