@@ -1,0 +1,69 @@
+## Task: Implement Two-Link Pattern for Program Results
+
+### Problem
+Currently, program results sometimes show a contact/signup page as the primary link, which prevents users from learning about the program before taking action. Users (social workers and youth) need to first understand what a program offers before being directed to apply.
+
+### Solution
+Implement a two-link pattern where:
+1. **"Learn More"** links to the program page we scraped (sourceUrl) - so users can read about the program
+2. **"Apply Now" or "Contact"** links to the signup URL (signupUrl) - so users can take action
+
+### Backend Changes (server/deepInspector.ts)
+
+In the `buildProgramObject` function, ensure:
+- `sourceUrl` always contains the original page URL we scraped (candidate.url)
+- `signupUrl` contains the signup/contact URL if found (can be null)
+- The `link` field should be set to `candidate.url` (the source page), NOT the signupUrl
+
+Find where the return object is built and make sure:
+```typescript
+link: candidate.url,  // Always the program page for "Learn More"
+signupUrl: extracted.signupUrl || null,  // Separate field for "Apply" action
+sourceUrl: candidate.url,  // Keep this as the source
+```
+
+### Frontend Changes (Results Screen)
+
+For each program card, display TWO buttons/links instead of one:
+
+1. **Primary action: "Learn More"** 
+   - Links to: `program.sourceUrl` or `program.link`
+   - Always visible
+   - Opens the program's information page
+
+2. **Secondary action: "Apply Now" / "Get Started" / "Contact Program"**
+   - Links to: `program.signupUrl`
+   - Only visible if `program.signupUrl` exists and is different from sourceUrl
+   - Button text should vary based on `program.signupMethod`:
+     - "online-form" → "Apply Now"
+     - "email" → "Email Program"
+     - "phone" → "Call to Apply"
+     - "contact-required" → "Contact Program"
+     - "unknown" or null → Don't show this button, just show Learn More
+
+### Example UI Layout
+
+```
+┌─────────────────────────────────────────────┐
+│ Program Name                        [Score] │
+│ Organization Name                           │
+│                                             │
+│ Program description text here...            │
+│                                             │
+│ 📍 Location  |  🎯 Category  |  💰 Free     │
+│                                             │
+│ [Learn More]              [Apply Now]       │
+│  (sourceUrl)              (signupUrl)       │
+└─────────────────────────────────────────────┘
+```
+
+If signupUrl is null or same as sourceUrl, only show one button:
+```
+│ [Learn More →]                              │
+```
+
+### Testing
+After implementation, verify:
+1. "Learn More" always goes to the program information page
+2. "Apply Now" only appears when there's a distinct signup URL
+3. Programs without signup URLs still display correctly with just "Learn More"
