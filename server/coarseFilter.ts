@@ -265,35 +265,33 @@ function codeBasedPreFilter(results: SearchResult[]): PreFilterResult {
 // SIMPLIFIED LLM FILTER
 // ============================================
 
-const SIMPLE_LLM_PROMPT = `You are filtering search results to find ACTUAL PROGRAM PAGES for youth.
+const SIMPLE_LLM_PROMPT = `You are filtering search results to find pages about youth programs.
 
-TASK: For each result, decide KEEP or DISCARD based on one question:
-"Does this appear to be an actual PROGRAM or SERVICE page where youth can learn about and potentially sign up for something?"
+TASK: For each result, decide KEEP or DISCARD.
 
-KEEP if:
-- It's a specific program page (music lessons, mentorship, coding class, sports team, etc.)
-- It's a nonprofit's program/services page
-- It's a signup or enrollment page
-- It describes what youth will DO and how to JOIN
+KEEP if the page appears to be about:
+- A specific program, class, lesson, workshop, or service for youth
+- An organization that offers programs for youth (even if it's their homepage)
+- A signup, enrollment, or registration page
+- A nonprofit or community organization serving youth
+- Any page describing activities youth can participate in
 
-DISCARD if:
-- It's an organization's homepage with no specific program
-- It's a "about us" or general information page
-- It's a news article ABOUT programs (not a program itself)
-- It's a list/directory of programs (not a single program)
-- It's for foster PARENTS, not foster YOUTH
-- It's a government administrative page
-- It's fundraising, donation, or volunteer recruitment
-- It's job postings or careers
+DISCARD only if the page is clearly:
+- A news article ABOUT programs (journalism, not the program itself)
+- A directory/list of many programs (Yelp, GreatNonprofits)
+- About foster PARENTS, not foster YOUTH
+- A job posting or career page
+- Fundraising, donation, or volunteer recruitment (for adults)
+- Completely unrelated to youth programs
+
+IMPORTANT: When in doubt, KEEP. It's better to inspect a borderline page than miss a good program.
 
 OUTPUT FORMAT:
 Respond with ONLY a valid JSON array:
 [
-  {"index": 1, "decision": "keep", "reason": "Youth music program page"},
-  {"index": 2, "decision": "discard", "reason": "About us page, not a program"}
-]
-
-CRITICAL: Be STRICT. When in doubt, DISCARD. We can always find more results, but bad results waste time.`;
+  {"index": 1, "decision": "keep", "reason": "Nonprofit with youth music programs"},
+  {"index": 2, "decision": "discard", "reason": "News article about programs"}
+]`;
 
 interface LLMDecision {
   index: number;
