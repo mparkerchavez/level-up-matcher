@@ -7,158 +7,542 @@ import type {
   LocationContext,
 } from "./types";
 
-const COARSE_FILTER_PROMPT = `You are filtering Google search results to find FREE, LOCAL, COMMUNITY-BASED ORGANIZATION programs for foster youth.
+// ============================================
+// DOMAIN AND PATTERN BLOCKLISTS
+// ============================================
 
-CRITICAL: You MUST discard 30-50% of results. Most results are not what we need.
+/**
+ * Domains that should ALWAYS be discarded - never contain actual programs
+ */
+const BLOCKLIST_DOMAINS: string[] = [
+  // Government admin pages (not programs)
+  "dcfs.lacounty.gov", // Foster care admin, not programs
+  "dpss.lacounty.gov", // Social services admin
+  "dmh.lacounty.gov", // Mental health admin
+  "lacoe.edu", // Education admin
+  "lavote.gov", // Voting
+  "lacounty.gov", // County admin pages
 
-=== GOLD STANDARD RESULTS ===
+  // Wrong services entirely
+  "laanimalservices.com", // Animal shelters!
+  "animalservices", // Any animal services
 
-We are looking for organizations like:
-- Peace4Kids (peace4kids.org) - Youth mentorship CBO
-- Seen & Heard (seenandheard.org) - Foster youth support CBO
-- 826LA, Para Los Niños, Homeboy Industries, WriteGirl
-- Local chapters: YMCA of Metro LA, Boys & Girls Clubs of LA County
+  // Directory sites (list programs, ARE NOT programs)
+  "yelp.com",
+  "greatnonprofits.org",
+  "idealist.org",
+  "guidestar.org",
+  "charitynavigator.org",
+  "volunteermatch.org",
+  "findhelp.org",
+  "211la.org", // Directory, not programs
 
-These are SPECIFIC, LOCAL, NONPROFIT organizations with DIRECT PROGRAMS.
+  // Social media (posts, not program pages)
+  "facebook.com",
+  "instagram.com",
+  "twitter.com",
+  "tiktok.com",
+  "linkedin.com",
+  "reddit.com",
 
-=== WHAT TO DISCARD (aim for 30-50% discard rate) ===
+  // Video/media (not program pages)
+  "youtube.com",
+  "vimeo.com",
 
-ALWAYS DISCARD these types of results:
+  // News sites
+  "latimes.com",
+  "abc7.com",
+  "nbclosangeles.com",
+  "ktla.com",
+  "dailynews.com",
+  "laist.com",
+  "patch.com",
 
-**1. GOVERNMENT ADMINISTRATIVE PAGES (highest priority to discard)**
-- DCFS, LACOE, LA County Department pages (unless they list specific CBOs)
-- Government resource directories, foster parent recruitment
-- Keywords: "Department of", "County of", "services", "resources", "become a foster parent"
-- Exception: LA County Parks & Rec program pages (not homepage)
+  // Job boards
+  "indeed.com",
+  "glassdoor.com",
+  "ziprecruiter.com",
+  "linkedin.com/jobs",
 
-**2. WRONG ORGANIZATION TYPE**
-- Animal services, libraries (unless specific program), voting centers
-- Government departments: DPSS, DCFS, DMH (mental health)
-- Wrong focus: "foster parent" recruitment, adoption services, professional development
+  // Generic tourism/lifestyle
+  "timeout.com",
+  "tripadvisor.com",
+  "yelp.com",
+];
 
-**3. PAID PROGRAMS / MARKETPLACES**
-- Sites charging per class: Outschool, Coursera, Udemy, TakeLessons
-- Private studios with tuition
-- Keywords: "$", "tuition", "cost per session", "enrollment fee"
+/**
+ * URL path patterns that indicate non-program pages
+ */
+const BLOCKLIST_URL_PATTERNS: string[] = [
+  "/news/",
+  "/blog/",
+  "/press-release",
+  "/press/",
+  "/media/",
+  "/about-us",
+  "/our-team",
+  "/our-story",
+  "/careers",
+  "/jobs",
+  "/employment",
+  "/donate",
+  "/volunteer", // Volunteer opportunities, not youth programs
+  "/become-a-foster", // Recruiting foster parents, not youth programs
+  "/become-a-volunteer",
+  "/board-of-directors",
+  "/annual-report",
+  "/financials",
+  "/privacy-policy",
+  "/terms-of-service",
+  "/vote",
+  "/voting",
+  "/election",
+  ".pdf",
+  "/download",
+  "/printable",
+];
 
-**4. WRONG LOCATION**
-- Programs clearly in other states (Durham NC, Seattle WA, Austin TX)
-- Programs >100 miles from Los Angeles County
-- National organization homepages (not local chapters)
+/**
+ * Title/snippet keywords that indicate non-program content
+ * Checked as whole words to avoid false positives
+ */
+const BLOCKLIST_KEYWORDS: string[] = [
+  "adopt a pet",
+  "animal shelter",
+  "animal services",
+  "vote center",
+  "voting center",
+  "polling place",
+  "election",
+  "become a foster parent",
+  "foster parent training",
+  "foster family",
+  "resource family", // Foster parent recruitment
+  "now hiring",
+  "job opening",
+  "careers at",
+  "work with us",
+  "join our team",
+  "top 10",
+  "best programs",
+  "things to do",
+  "fun activities for teens",
+];
 
-**5. LIST SITES / TOURISM SITES**
-- "Things to do with teens in LA" - TripSavvy, LA Traveler blogs
-- "Top 10 programs" listicles
-- Yelp, directory listings
+/**
+ * Keywords that indicate GOOD content - used for scoring boost
+ */
+const POSITIVE_KEYWORDS: string[] = [
+  "enroll",
+  "register",
+  "apply now",
+  "sign up",
+  "application",
+  "join us",
+  "free program",
+  "no cost",
+  "youth program",
+  "teen program",
+  "ages 13",
+  "ages 14",
+  "ages 15",
+  "ages 16",
+  "ages 17",
+  "ages 18",
+  "high school",
+  "middle school",
+];
 
-**6. NEWS / INFORMATIONAL**
-- News articles, press releases, "how to" guides
-- "What is foster care", "Learn about programs"
+/**
+ * Known good organizations - scoring boost
+ */
+const KNOWN_GOOD_ORGS: string[] = [
+  "ymca",
+  "boys and girls club",
+  "boys & girls club",
+  "big brothers big sisters",
+  "peace4kids",
+  "826la",
+  "writegirl",
+  "inner-city arts",
+  "harmony project",
+  "a place called home",
+  "homeboy industries",
+  "para los ninos",
+  "children's bureau",
+  "five acres",
+  "seen and heard",
+];
 
-**7. ADMINISTRATIVE / NON-PROGRAM PAGES**
-- Job postings, donation pages, volunteer recruitment
-- "About us", "Our staff", "Contact us" pages
+// ============================================
+// CODE-BASED PRE-FILTER
+// ============================================
 
-=== WHAT TO KEEP ===
+interface PreFilterResult {
+  passed: SearchResult[];
+  discarded: Array<{ url: string; reason: string }>;
+}
 
-KEEP results that appear to be:
-- **Nonprofit/CBO websites**: .org domains, nonprofit mentioned in snippet
-- **Specific program pages**: "[Program name] at [CBO name]"
-- **Local chapters**: YMCA of Metro LA, BGC of LA County (not national)
-- **Community centers**: Neighborhood centers with youth programs
-- **Interest match**: Mentions the youth's specific interest
-- **Foster-youth focused**: Explicitly serves foster youth
+/**
+ * Hard-coded filtering that runs BEFORE the LLM
+ * These rules are deterministic and always applied
+ */
+function codeBasedPreFilter(results: SearchResult[]): PreFilterResult {
+  const passed: SearchResult[] = [];
+  const discarded: Array<{ url: string; reason: string }> = [];
 
-=== SCORING RUBRIC (for KEEP decisions only) ===
+  for (const result of results) {
+    const url = result.url.toLowerCase();
+    const title = result.title.toLowerCase();
+    const snippet = result.snippet.toLowerCase();
+    const combined = `${title} ${snippet}`;
 
-Start at 50 points (baseline). ADD points:
+    let shouldDiscard = false;
+    let discardReason = "";
 
-**CBO INDICATORS (+20 points)**
-- .org domain OR "nonprofit" in title/snippet
-- Specific organization name (not "Department" or "County")
-- Community organization, youth center, after-school program
+    // Check domain blocklist
+    for (const domain of BLOCKLIST_DOMAINS) {
+      if (url.includes(domain)) {
+        shouldDiscard = true;
+        discardReason = `Blocked domain: ${domain}`;
+        break;
+      }
+    }
 
-**FOSTER-SPECIFIC (+20 points)**
-- Title/snippet mentions "foster youth", "foster care"
+    // Check URL patterns
+    if (!shouldDiscard) {
+      for (const pattern of BLOCKLIST_URL_PATTERNS) {
+        if (url.includes(pattern)) {
+          shouldDiscard = true;
+          discardReason = `Blocked URL pattern: ${pattern}`;
+          break;
+        }
+      }
+    }
 
-**LOCAL SPECIFICITY (+15 points)**
-- Mentions youth's neighborhood: Boyle Heights, East LA, South LA
-- Local chapter: "YMCA of Metro LA", "Boys & Girls Clubs LA County"
+    // Check title/snippet keywords
+    if (!shouldDiscard) {
+      for (const keyword of BLOCKLIST_KEYWORDS) {
+        if (combined.includes(keyword)) {
+          shouldDiscard = true;
+          discardReason = `Blocked keyword: ${keyword}`;
+          break;
+        }
+      }
+    }
 
-**INTEREST MATCH (+15 points)**
-- Mentions youth's primary interest in title/snippet
+    if (shouldDiscard) {
+      discarded.push({ url: result.url, reason: discardReason });
+    } else {
+      passed.push(result);
+    }
+  }
 
-**PROGRAM TYPE MATCH (+10 points)**
-- Mentions: mentorship, workshop, lessons, club, team, program
+  return { passed, discarded };
+}
 
-**QUALITY SIGNALS (+5 points each, max +15)**
-- Contact info in snippet
-- "Free" or "no cost" mentioned
-- Recent dates (2024-2026)
-- Specific address or location
+// ============================================
+// SIMPLIFIED LLM FILTER
+// ============================================
 
-**DEDUCTIONS:**
-- Government page: -30 points (likely administrative, not direct program)
-- National org homepage: -20 points (not local)
-- Library/general facility: -10 points (unless specific program mentioned)
+const SIMPLE_LLM_PROMPT = `You are filtering search results to find ACTUAL PROGRAM PAGES for youth.
 
-**TARGET SCORE DISTRIBUTION:**
-- 85-100: CBO + interest match + local (rare - maybe 5-10% of results)
-- 70-84: CBO + local OR interest match (good - maybe 15-20%)
-- 55-69: Possibly relevant but generic (acceptable - maybe 20-25%)
-- 50-54: Marginal (borderline - maybe 10-15%)
-- <50: DISCARD (aim for 30-50% in this category)
+TASK: For each result, decide KEEP or DISCARD based on one question:
+"Does this appear to be an actual PROGRAM or SERVICE page where youth can learn about and potentially sign up for something?"
 
-=== SPECIAL HANDLING ===
+KEEP if:
+- It's a specific program page (music lessons, mentorship, coding class, sports team, etc.)
+- It's a nonprofit's program/services page
+- It's a signup or enrollment page
+- It describes what youth will DO and how to JOIN
 
-**Government pages:**
-- DCFS, LACOE, LA County homepages → DISCARD
-- Exception: LA County Parks & Rec specific program page → KEEP 60
+DISCARD if:
+- It's an organization's homepage with no specific program
+- It's a "about us" or general information page
+- It's a news article ABOUT programs (not a program itself)
+- It's a list/directory of programs (not a single program)
+- It's for foster PARENTS, not foster YOUTH
+- It's a government administrative page
+- It's fundraising, donation, or volunteer recruitment
+- It's job postings or careers
 
-**YMCA / Boys & Girls Clubs:**
-- National homepage (ymca.com, bgca.org) → DISCARD
-- Local chapter (ymcala.org, bgcgla.org) → KEEP 75+
+OUTPUT FORMAT:
+Respond with ONLY a valid JSON array:
+[
+  {"index": 1, "decision": "keep", "reason": "Youth music program page"},
+  {"index": 2, "decision": "discard", "reason": "About us page, not a program"}
+]
 
-**Libraries:**
-- Library homepage → DISCARD
-- Specific library program page → KEEP 60
+CRITICAL: Be STRICT. When in doubt, DISCARD. We can always find more results, but bad results waste time.`;
 
-=== OUTPUT FORMAT ===
+interface LLMDecision {
+  index: number;
+  decision: "keep" | "discard";
+  reason: string;
+}
 
-For each result, respond with:
-KEEP [score] - [2-3 word reason]
-or
-DISCARD - [2-3 word reason]
+async function llmFilter(
+  results: SearchResult[],
+  input: YouthProfileInput,
+  analysis: ProfileAnalysis,
+  location: LocationContext,
+  apiKey: string,
+  sessionId?: string,
+  iteration?: number,
+): Promise<{
+  kept: SearchResult[];
+  discarded: Array<{ url: string; reason: string }>;
+}> {
+  const kept: SearchResult[] = [];
+  const discarded: Array<{ url: string; reason: string }> = [];
 
-Examples:
-KEEP 92 - music CBO Boyle Heights
-KEEP 78 - youth mentorship nonprofit LA
-KEEP 65 - local YMCA chapter
-KEEP 58 - general youth program
-DISCARD - government resource page
-DISCARD - animal services wrong focus
-DISCARD - paid marketplace
-DISCARD - tourism blog list
-DISCARD - national org homepage
+  if (results.length === 0) {
+    return { kept, discarded };
+  }
 
-IMPORTANT: Aim to DISCARD 30-50% of results. Be selective. Most results are NOT what we need.
+  const BATCH_SIZE = 15;
+  const endpoint =
+    "https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent";
+
+  for (let i = 0; i < results.length; i += BATCH_SIZE) {
+    const batch = results.slice(i, i + BATCH_SIZE);
+    const batchIndex = Math.floor(i / BATCH_SIZE) + 1;
+
+    const resultsText = batch
+      .map(
+        (r, idx) =>
+          `[${idx + 1}] Title: ${r.title}\n    URL: ${r.url}\n    Snippet: ${r.snippet}`,
+      )
+      .join("\n\n");
+
+    const prompt = `${SIMPLE_LLM_PROMPT}
+
+Youth is looking for: ${analysis.combined.searchInterests.slice(0, 3).join(", ")} programs
+Location: ${location.neighborhood}, ${location.city}
+Age: ${input.age}
 
 Results to evaluate:
-{RESULTS}
+${resultsText}
 
-Respond with one line per result, in the same order.`;
+Respond with ONLY a JSON array of decisions.`;
 
-interface BatchResult {
-  candidates: CoarseFilteredCandidate[];
-  discarded: Array<{ url: string; reason: string }>;
-  parseStatus:
-    | "success"
-    | "fallback_api_error"
-    | "fallback_parse_error"
-    | "fallback_exception";
-  batchIndex: number;
-  batchSize: number;
+    const startTime = Date.now();
+
+    try {
+      const response = await fetch(`${endpoint}?key=${apiKey}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.1, // Low temperature for consistent decisions
+            maxOutputTokens: 2048,
+          },
+        }),
+      });
+
+      const durationMs = Date.now() - startTime;
+
+      if (!response.ok) {
+        console.error(
+          `LLM filter error batch ${batchIndex}: ${response.status}`,
+        );
+        if (sessionId) {
+          const { logApiCall } = await import("./searchStorage");
+          await logApiCall(sessionId, "gemini", endpoint, false, {
+            statusCode: response.status,
+            durationMs,
+            iteration,
+            metadata: { purpose: "coarse_filter_llm", batchSize: batch.length },
+          });
+        }
+        // On error, be CONSERVATIVE - discard the batch
+        for (const r of batch) {
+          discarded.push({
+            url: r.url,
+            reason: "LLM filter unavailable - discarded for safety",
+          });
+        }
+        continue;
+      }
+
+      const data = await response.json();
+      const textResponse =
+        data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+
+      if (sessionId) {
+        const { logApiCall } = await import("./searchStorage");
+        await logApiCall(sessionId, "gemini", endpoint, true, {
+          statusCode: response.status,
+          durationMs,
+          iteration,
+          metadata: { purpose: "coarse_filter_llm", batchSize: batch.length },
+        });
+      }
+
+      const jsonMatch = textResponse.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) {
+        console.error(
+          `Could not parse LLM filter response batch ${batchIndex}`,
+        );
+        // On parse error, be CONSERVATIVE - discard the batch
+        for (const r of batch) {
+          discarded.push({
+            url: r.url,
+            reason: "LLM response parse error - discarded for safety",
+          });
+        }
+        continue;
+      }
+
+      const decisions: LLMDecision[] = JSON.parse(jsonMatch[0]);
+
+      // Process decisions
+      const processedIndices = new Set<number>();
+      for (const decision of decisions) {
+        const idx = decision.index - 1;
+        if (idx < 0 || idx >= batch.length) continue;
+        processedIndices.add(idx);
+
+        if (decision.decision === "keep") {
+          kept.push(batch[idx]);
+        } else {
+          discarded.push({
+            url: batch[idx].url,
+            reason: decision.reason || "LLM: not a program page",
+          });
+        }
+      }
+
+      // Any unprocessed results get discarded (conservative)
+      for (let j = 0; j < batch.length; j++) {
+        if (!processedIndices.has(j)) {
+          discarded.push({
+            url: batch[j].url,
+            reason: "Not evaluated by LLM - discarded for safety",
+          });
+        }
+      }
+    } catch (error) {
+      console.error(`LLM filter exception batch ${batchIndex}:`, error);
+      // On exception, be CONSERVATIVE - discard the batch
+      for (const r of batch) {
+        discarded.push({
+          url: r.url,
+          reason: "LLM exception - discarded for safety",
+        });
+      }
+    }
+  }
+
+  return { kept, discarded };
 }
+
+// ============================================
+// CODE-BASED SCORING
+// ============================================
+
+/**
+ * Assigns scores based on objective signals in the URL/title/snippet
+ * This replaces LLM-based scoring which was inconsistent
+ */
+function calculateScore(
+  result: SearchResult,
+  input: YouthProfileInput,
+  analysis: ProfileAnalysis,
+  location: LocationContext,
+): { score: number; category: string } {
+  const url = result.url.toLowerCase();
+  const title = result.title.toLowerCase();
+  const snippet = result.snippet.toLowerCase();
+  const combined = `${title} ${snippet}`;
+
+  let score = 60; // Base score
+  let category = "interest-match";
+
+  // Domain signals
+  if (url.includes(".org")) {
+    score += 10;
+  }
+  if (url.includes(".edu")) {
+    score += 5;
+  }
+  if (url.includes(".com")) {
+    score -= 5;
+  }
+
+  // Known good organizations
+  for (const org of KNOWN_GOOD_ORGS) {
+    if (combined.includes(org)) {
+      score += 15;
+      category = "known-org";
+      break;
+    }
+  }
+
+  // Foster-specific (but ACTUAL programs, not admin)
+  if (
+    (combined.includes("foster youth") || combined.includes("foster care")) &&
+    (combined.includes("program") ||
+      combined.includes("service") ||
+      combined.includes("support"))
+  ) {
+    score += 15;
+    category = "foster-specific";
+  }
+
+  // Interest match
+  for (const interest of analysis.combined.searchInterests) {
+    if (combined.includes(interest.toLowerCase())) {
+      score += 10;
+      break;
+    }
+  }
+
+  // Location match
+  const locationTerms = [
+    location.neighborhood.toLowerCase(),
+    location.city.toLowerCase(),
+    input.zip,
+  ];
+  for (const term of locationTerms) {
+    if (combined.includes(term)) {
+      score += 5;
+      if (category === "interest-match") {
+        category = "location-match";
+      }
+      break;
+    }
+  }
+
+  // Positive signals
+  for (const keyword of POSITIVE_KEYWORDS) {
+    if (combined.includes(keyword)) {
+      score += 5;
+      break;
+    }
+  }
+
+  // Signup indicators
+  if (
+    url.includes("/apply") ||
+    url.includes("/register") ||
+    url.includes("/enroll") ||
+    url.includes("/signup") ||
+    url.includes("/sign-up")
+  ) {
+    score += 10;
+  }
+
+  // Cap score
+  score = Math.min(100, Math.max(50, score));
+
+  return { score, category };
+}
+
+// ============================================
+// MAIN EXPORT FUNCTION
+// ============================================
 
 export async function coarseFilterResults(
   results: SearchResult[],
@@ -176,415 +560,154 @@ export async function coarseFilterResults(
   );
   console.log(`Input: ${results.length} raw results to filter`);
 
-  if (!apiKey) {
-    console.error(
-      "GEMINI_API_KEY not found - FALLBACK: keeping all results with score 50",
-    );
-    return {
-      candidates: results.map((r) => ({
-        url: r.url,
-        title: r.title,
-        snippet: r.snippet,
-        coarseScore: 50,
-        dominated: "interest-match",
-      })),
-      discarded: [],
-      candidateCount: results.length,
-      diagnosis: null,
-    };
-  }
-
-  const BATCH_SIZE = 15;
-  const allCandidates: CoarseFilteredCandidate[] = [];
-  const allDiscarded: Array<{ url: string; reason: string }> = [];
-  const batchResults: BatchResult[] = [];
-
-  const totalBatches = Math.ceil(results.length / BATCH_SIZE);
+  // PHASE 1: Code-based pre-filter (hard rules)
+  console.log(`\n--- Phase 1: Code Pre-Filter ---`);
+  const preFilterResult = codeBasedPreFilter(results);
   console.log(
-    `Processing ${totalBatches} batches of up to ${BATCH_SIZE} results each`,
+    `Pre-filter: ${preFilterResult.passed.length} passed, ${preFilterResult.discarded.length} blocked`,
   );
 
-  for (let i = 0; i < results.length; i += BATCH_SIZE) {
-    const batchIndex = Math.floor(i / BATCH_SIZE) + 1;
-    const batch = results.slice(i, i + BATCH_SIZE);
+  if (preFilterResult.discarded.length > 0) {
+    const reasons: Record<string, number> = {};
+    for (const d of preFilterResult.discarded) {
+      const key = d.reason.split(":")[0];
+      reasons[key] = (reasons[key] || 0) + 1;
+    }
+    console.log(`Block reasons: ${JSON.stringify(reasons)}`);
+  }
 
-    console.log(
-      `\n--- Batch ${batchIndex}/${totalBatches} (${batch.length} results) ---`,
-    );
+  const allDiscarded: Array<{ url: string; reason: string }> = [
+    ...preFilterResult.discarded,
+  ];
 
-    const batchResult = await filterBatch(
-      batch,
+  // PHASE 2: LLM filter (judgment calls)
+  let keptResults: SearchResult[] = [];
+
+  if (apiKey && preFilterResult.passed.length > 0) {
+    console.log(`\n--- Phase 2: LLM Filter ---`);
+    const llmResult = await llmFilter(
+      preFilterResult.passed,
       input,
       analysis,
       location,
       apiKey,
       sessionId,
       iteration,
-      batchIndex,
     );
-
-    batchResults.push(batchResult);
-    allCandidates.push(...batchResult.candidates);
-    allDiscarded.push(...batchResult.discarded);
-
+    keptResults = llmResult.kept;
+    allDiscarded.push(...llmResult.discarded);
     console.log(
-      `Batch ${batchIndex} result: ${batchResult.candidates.length} kept, ${batchResult.discarded.length} discarded [${batchResult.parseStatus}]`,
+      `LLM filter: ${keptResults.length} kept, ${llmResult.discarded.length} discarded`,
     );
+  } else if (!apiKey) {
+    console.error("GEMINI_API_KEY not found - skipping LLM filter");
+    keptResults = preFilterResult.passed;
+  } else {
+    keptResults = [];
   }
 
-  allCandidates.sort((a, b) => b.coarseScore - a.coarseScore);
+  // PHASE 3: Code-based scoring
+  console.log(`\n--- Phase 3: Scoring ---`);
+  const candidates: CoarseFilteredCandidate[] = keptResults.map((r) => {
+    const { score, category } = calculateScore(r, input, analysis, location);
+    return {
+      url: r.url,
+      title: r.title,
+      snippet: r.snippet,
+      coarseScore: score,
+      dominated: category,
+    };
+  });
 
-  const diagnosis = generateDiagnosis(allCandidates, allDiscarded);
+  // Sort by score
+  candidates.sort((a, b) => b.coarseScore - a.coarseScore);
 
+  // Generate diagnosis
+  const diagnosis = generateDiagnosis(candidates, allDiscarded, results.length);
+
+  // Summary logging
   const categoryBreakdown: Record<string, number> = {};
   const scoreRanges = { high: 0, medium: 0, low: 0 };
 
-  for (const c of allCandidates) {
+  for (const c of candidates) {
     categoryBreakdown[c.dominated] = (categoryBreakdown[c.dominated] || 0) + 1;
     if (c.coarseScore >= 80) scoreRanges.high++;
-    else if (c.coarseScore >= 60) scoreRanges.medium++;
+    else if (c.coarseScore >= 65) scoreRanges.medium++;
     else scoreRanges.low++;
   }
 
-  const fallbackBatches = batchResults.filter(
-    (b) => b.parseStatus !== "success",
-  );
+  const discardRate =
+    results.length > 0
+      ? Math.round((allDiscarded.length / results.length) * 100)
+      : 0;
 
   console.log(`\n========== COARSE FILTER SUMMARY ==========`);
   console.log(
-    `Total: ${allCandidates.length} candidates, ${allDiscarded.length} discarded`,
+    `Input: ${results.length} → Output: ${candidates.length} candidates (${discardRate}% discard rate)`,
   );
   console.log(
-    `Batches with fallback: ${fallbackBatches.length}/${totalBatches}`,
-  );
-  if (fallbackBatches.length > 0) {
-    console.log(
-      `  Fallback reasons: ${fallbackBatches.map((b) => `Batch ${b.batchIndex}: ${b.parseStatus}`).join(", ")}`,
-    );
-  }
-  console.log(
-    `Score distribution: High(80+): ${scoreRanges.high}, Medium(60-79): ${scoreRanges.medium}, Low(<60): ${scoreRanges.low}`,
+    `Score distribution: High(80+): ${scoreRanges.high}, Medium(65-79): ${scoreRanges.medium}, Low(<65): ${scoreRanges.low}`,
   );
   console.log(`Category breakdown: ${JSON.stringify(categoryBreakdown)}`);
-
-  if (allDiscarded.length > 0) {
-    const discardReasons: Record<string, number> = {};
-    for (const d of allDiscarded) {
-      const reason = categorizeDiscardReason(d.reason);
-      discardReasons[reason] = (discardReasons[reason] || 0) + 1;
-    }
-    console.log(`Discard reasons: ${JSON.stringify(discardReasons)}`);
-  }
   console.log(`============================================\n`);
 
   return {
-    candidates: allCandidates,
+    candidates,
     discarded: allDiscarded,
-    candidateCount: allCandidates.length,
+    candidateCount: candidates.length,
     diagnosis,
   };
-}
-
-async function filterBatch(
-  batch: SearchResult[],
-  input: YouthProfileInput,
-  analysis: ProfileAnalysis,
-  location: LocationContext,
-  apiKey: string,
-  sessionId?: string,
-  iteration?: number,
-  batchIndex: number = 1,
-): Promise<BatchResult> {
-  const resultsText = batch
-    .map(
-      (r, i) =>
-        `[${i + 1}] Title: ${r.title}\n    URL: ${r.url}\n    Snippet: ${r.snippet}`,
-    )
-    .join("\n\n");
-
-  const prompt = `${COARSE_FILTER_PROMPT}
-
-Youth Profile:
-- Age: ${input.age}
-- Location: ${location.neighborhood}, ${location.city}, ${location.state}
-- Interests: ${analysis.combined.searchInterests.join(", ")}
-- Format preference: ${analysis.combined.formatPreference}
-
-Search Results to Filter:
-${resultsText}
-
-Respond with a JSON array where each element corresponds to a result:
-[
-  {"index": 1, "decision": "keep", "reason": "...", "score": 85, "category": "interest-match"},
-  {"index": 2, "decision": "discard", "reason": "news article about programs"},
-  ...
-]`;
-
-  const endpoint =
-    "https://generativelanguage.googleapis.com/v1alpha/models/gemini-3-flash-preview:generateContent";
-  const startTime = Date.now();
-
-  try {
-    const response = await fetch(`${endpoint}?key=${apiKey}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 2048,
-        },
-      }),
-    });
-
-    const durationMs = Date.now() - startTime;
-
-    if (!response.ok) {
-      console.error(
-        `Gemini coarse filter error: ${response.status} - FALLBACK: keeping all ${batch.length} results`,
-      );
-      if (sessionId) {
-        const { logApiCall } = await import("./searchStorage");
-        await logApiCall(sessionId, "gemini", endpoint, false, {
-          statusCode: response.status,
-          errorMessage: `HTTP ${response.status}`,
-          durationMs,
-          iteration,
-          metadata: {
-            purpose: "coarse_filter",
-            batchSize: batch.length,
-            fallbackReason: "api_error",
-          },
-        });
-      }
-      return {
-        candidates: batch.map((r) => ({
-          url: r.url,
-          title: r.title,
-          snippet: r.snippet,
-          coarseScore: 50,
-          dominated: "interest-match",
-        })),
-        discarded: [],
-        parseStatus: "fallback_api_error",
-        batchIndex,
-        batchSize: batch.length,
-      };
-    }
-
-    const data = await response.json();
-    const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-
-    if (sessionId) {
-      const { logApiCall } = await import("./searchStorage");
-      await logApiCall(sessionId, "gemini", endpoint, true, {
-        statusCode: response.status,
-        durationMs,
-        iteration,
-        metadata: { purpose: "coarse_filter", batchSize: batch.length },
-      });
-    }
-
-    const jsonMatch = textResponse.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) {
-      console.error(
-        `Could not parse coarse filter response - FALLBACK: keeping all ${batch.length} results`,
-      );
-      console.error(
-        `Raw response (first 500 chars): ${textResponse.substring(0, 500)}`,
-      );
-      return {
-        candidates: batch.map((r) => ({
-          url: r.url,
-          title: r.title,
-          snippet: r.snippet,
-          coarseScore: 50,
-          dominated: "interest-match",
-        })),
-        discarded: [],
-        parseStatus: "fallback_parse_error",
-        batchIndex,
-        batchSize: batch.length,
-      };
-    }
-
-    const decisions = JSON.parse(jsonMatch[0]);
-    const candidates: CoarseFilteredCandidate[] = [];
-    const discarded: Array<{ url: string; reason: string }> = [];
-
-    for (const decision of decisions) {
-      const resultIndex = decision.index - 1;
-      if (resultIndex < 0 || resultIndex >= batch.length) continue;
-
-      const result = batch[resultIndex];
-
-      if (decision.decision === "keep") {
-        candidates.push({
-          url: result.url,
-          title: result.title,
-          snippet: result.snippet,
-          coarseScore: decision.score || 50,
-          dominated: decision.category || "interest-match",
-        });
-      } else {
-        discarded.push({
-          url: result.url,
-          reason: decision.reason || "Unknown reason",
-        });
-      }
-    }
-
-    console.log(
-      `  Gemini decisions: ${candidates.length} keep, ${discarded.length} discard`,
-    );
-    if (discarded.length > 0) {
-      console.log(
-        `  Discarded URLs: ${discarded
-          .slice(0, 3)
-          .map((d) => `${d.url.substring(0, 50)}... (${d.reason})`)
-          .join(
-            ", ",
-          )}${discarded.length > 3 ? ` +${discarded.length - 3} more` : ""}`,
-      );
-    }
-
-    return {
-      candidates,
-      discarded,
-      parseStatus: "success",
-      batchIndex,
-      batchSize: batch.length,
-    };
-  } catch (error) {
-    const durationMs = Date.now() - startTime;
-    console.error(
-      `Error in coarse filter batch - FALLBACK: keeping all ${batch.length} results`,
-      error,
-    );
-    if (sessionId) {
-      const { logApiCall } = await import("./searchStorage");
-      await logApiCall(sessionId, "gemini", endpoint, false, {
-        errorMessage: error instanceof Error ? error.message : String(error),
-        durationMs,
-        iteration,
-        metadata: {
-          purpose: "coarse_filter",
-          batchSize: batch.length,
-          fallbackReason: "exception",
-        },
-      });
-    }
-    return {
-      candidates: batch.map((r) => ({
-        url: r.url,
-        title: r.title,
-        snippet: r.snippet,
-        coarseScore: 50,
-        dominated: "interest-match",
-      })),
-      discarded: [],
-      parseStatus: "fallback_exception",
-      batchIndex,
-      batchSize: batch.length,
-    };
-  }
 }
 
 function generateDiagnosis(
   candidates: CoarseFilteredCandidate[],
   discarded: Array<{ url: string; reason: string }>,
+  totalInput: number,
 ): string | null {
   if (candidates.length >= 8) {
     return null;
   }
 
-  const reasonCounts: Record<string, number> = {};
-  for (const d of discarded) {
-    const reason = categorizeDiscardReason(d.reason);
-    reasonCounts[reason] = (reasonCounts[reason] || 0) + 1;
+  const discardRate =
+    totalInput > 0 ? Math.round((discarded.length / totalInput) * 100) : 0;
+
+  if (candidates.length === 0) {
+    return `All ${totalInput} results were filtered out (${discardRate}% discard rate). Try different search terms.`;
   }
 
-  const sortedReasons = Object.entries(reasonCounts)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3);
-
-  if (sortedReasons.length === 0) {
-    return "Few results returned from search queries";
+  if (discardRate > 80) {
+    return `High filter rate (${discardRate}%) - search results were mostly irrelevant. Try more specific queries.`;
   }
 
-  const topReason = sortedReasons[0][0];
-  const topCount = sortedReasons[0][1];
-  const totalDiscarded = discarded.length;
-
-  if (topCount > totalDiscarded * 0.4) {
-    return `Most results (${topCount}/${totalDiscarded}) were ${topReason}`;
+  if (candidates.length < 5) {
+    return `Only ${candidates.length} potentially relevant programs found. Results may be limited for this search.`;
   }
 
-  return `Results filtered out due to: ${sortedReasons.map(([r, c]) => `${r} (${c})`).join(", ")}`;
+  return null;
 }
 
-function categorizeDiscardReason(reason: string): string {
-  const r = reason.toLowerCase();
-
-  if (r.includes("news") || r.includes("article") || r.includes("blog")) {
-    return "news articles";
-  }
-  if (r.includes("listicle") || r.includes("top 10") || r.includes("best")) {
-    return "listicles";
-  }
-  if (
-    r.includes("paid") ||
-    r.includes("commercial") ||
-    r.includes("for-profit")
-  ) {
-    return "paid services";
-  }
-  if (
-    r.includes("age") ||
-    r.includes("adult") ||
-    r.includes("senior") ||
-    r.includes("child")
-  ) {
-    return "wrong age group";
-  }
-  if (
-    r.includes("location") ||
-    r.includes("wrong state") ||
-    r.includes("different city")
-  ) {
-    return "wrong location";
-  }
-  if (r.includes("pdf") || r.includes("download") || r.includes("document")) {
-    return "documents/PDFs";
-  }
-  if (
-    r.includes("social media") ||
-    r.includes("facebook") ||
-    r.includes("instagram")
-  ) {
-    return "social media posts";
-  }
-  if (r.includes("past") || r.includes("expired") || r.includes("ended")) {
-    return "past events";
-  }
-
-  return "not relevant";
-}
+// ============================================
+// HELPER EXPORTS
+// ============================================
 
 export function prioritizeCandidates(
   candidates: CoarseFilteredCandidate[],
 ): CoarseFilteredCandidate[] {
   return candidates.sort((a, b) => {
-    if (a.dominated === "foster-specific" && b.dominated !== "foster-specific")
-      return -1;
-    if (b.dominated === "foster-specific" && a.dominated !== "foster-specific")
-      return 1;
+    // Priority: foster-specific > known-org > location-match > interest-match
+    const priority: Record<string, number> = {
+      "foster-specific": 4,
+      "known-org": 3,
+      "location-match": 2,
+      "interest-match": 1,
+    };
 
-    if (a.dominated === "government" && b.dominated !== "government") return -1;
-    if (b.dominated === "government" && a.dominated !== "government") return 1;
+    const aPriority = priority[a.dominated] || 0;
+    const bPriority = priority[b.dominated] || 0;
 
-    if (a.dominated === "known-org" && b.dominated !== "known-org") return -1;
-    if (b.dominated === "known-org" && a.dominated !== "known-org") return 1;
+    if (aPriority !== bPriority) {
+      return bPriority - aPriority;
+    }
 
     return b.coarseScore - a.coarseScore;
   });

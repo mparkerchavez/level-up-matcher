@@ -20,43 +20,59 @@ export function buildTemplateQueries(
   const primaryInterest = getPrimaryInterest(analysis);
   const { neighborhood, city, county, state } = location;
 
-  // Foster-specific queries (always include)
-  queries.push(`foster youth programs ${county} county`);
-  queries.push(`foster care resources ${neighborhood} ${city}`);
-  queries.push(`foster youth services ${city} ${state}`);
+  // ===== CBO-TARGETED QUERIES (Nonprofits, not government) =====
 
-  // Interest + location queries
-  queries.push(`free ${primaryInterest} programs for teens ${neighborhood}`);
-  queries.push(`free ${primaryInterest} programs youth ${city}`);
+  // Interest + nonprofit + location (most effective for CBOs)
+  queries.push(`${primaryInterest} nonprofit youth ${city}`);
+  queries.push(`${primaryInterest} program teens ${neighborhood} free`);
+  queries.push(`free ${primaryInterest} classes youth ${city}`);
 
+  // Community organization patterns
+  queries.push(`youth ${primaryInterest} community center ${neighborhood}`);
+  queries.push(`${primaryInterest} mentorship youth ${city}`);
+
+  // ===== KNOWN GOOD ORGANIZATIONS =====
+  // These orgs serve LA County youth - always search for them
+  queries.push(`YMCA ${primaryInterest} youth ${neighborhood}`);
+  queries.push(`Boys Girls Club ${city} programs`);
+
+  // ===== FOSTER-SPECIFIC CBOs (not government) =====
+  // Use "nonprofit" or "organization" to steer away from .gov
+  queries.push(`foster youth nonprofit programs ${city}`);
+  queries.push(`foster youth organization ${county} county`);
+
+  // ===== INTEREST-SPECIFIC PATTERNS =====
   // Age-appropriate query
   const ageRange = getAgeRange(input.age);
-  queries.push(`free ${primaryInterest} programs ${ageRange}`);
+  queries.push(`${primaryInterest} ${ageRange} ${city} free`);
 
-  // Gender-specific query (if specified)
+  // Secondary interests if available
+  const secondaryInterests = analysis.combined.searchInterests.slice(1, 3);
+  for (const interest of secondaryInterests) {
+    queries.push(`${interest} youth program ${city} free`);
+  }
+
+  // ===== DEMOGRAPHIC-SPECIFIC (if specified) =====
+
+  // Gender-specific query
   if (input.gender && input.gender !== "Not specified") {
     const genderTerm = getGenderSearchTerm(input.gender);
     if (genderTerm) {
-      queries.push(`programs for ${genderTerm} ${city} free`);
+      queries.push(`${primaryInterest} programs ${genderTerm} ${city}`);
     }
   }
 
-  // Ethnicity-specific queries (if specified)
+  // Ethnicity-specific queries
   if (input.ethnicity && input.ethnicity !== "Not specified") {
     const ethnicityTerm = getEthnicitySearchTerm(input.ethnicity);
     if (ethnicityTerm) {
-      queries.push(`${ethnicityTerm} youth programs ${city}`);
-      queries.push(`${ethnicityTerm} ${primaryInterest} programs youth`);
+      queries.push(`${ethnicityTerm} youth ${primaryInterest} ${city}`);
     }
   }
 
-  // National org queries
-  queries.push(`YMCA youth programs ${neighborhood} ${city}`);
-  queries.push(`Boys and Girls Club ${city}`);
-
-  // Format-specific query (if online is preferred/acceptable)
+  // ===== FORMAT-SPECIFIC =====
   if (isOnlineAcceptable(analysis)) {
-    queries.push(`free online ${primaryInterest} programs for teens`);
+    queries.push(`online ${primaryInterest} program teens free`);
   }
 
   return queries;
@@ -107,113 +123,112 @@ function getEthnicitySearchTerm(ethnicity: string): string | null {
 // AI QUERY GENERATOR
 // ============================================
 
-const AI_QUERY_PROMPT = `You are generating Google search queries to find FREE, COMMUNITY-BASED ORGANIZATION (CBO) programs for foster youth.
+const AI_QUERY_PROMPT = `You are generating Google search queries to find free programs for foster youth.
 
-GOAL: Find nonprofit organizations, youth development centers, and community programs - NOT government resource pages, administrative sites, or national org homepages.
-
-=== GOLD STANDARD ORGANIZATIONS ===
-
-Examples of what we're looking for:
-- Peace4Kids (peace4kids.org) - Youth mentorship nonprofit
-- Seen & Heard (seenandheard.org) - Foster youth support CBO
-- 826LA - Writing/tutoring nonprofit
-- Para Los Niños - Latino youth development
-- Homeboy Industries - Youth workforce development
-- WriteGirl - Creative writing mentorship for girls
-
-These are LOCAL nonprofits with SPECIFIC PROGRAMS, not government agencies or national organizations.
-
-=== QUERY STRATEGY ===
-
-Your job is to generate 3-6 word queries that will find organizations like the gold standards above.
-
-PRIORITIZE:
-1. **CBO-specific queries** - Include "nonprofit", "community", "organization"
-2. **Program-specific queries** - Include "mentorship", "program", "workshop", "lessons"
-3. **Interest-specific queries** - Match the youth's actual interest
-4. **Location-specific queries** - Use neighborhood or city, not just "Los Angeles"
-
-AVOID:
-- Generic queries that return government sites
-- Queries with just "programs" (too generic, returns resource pages)
-- Queries without "free" or "nonprofit" (returns paid services)
+TASK: Generate search queries that COMPLEMENT the template queries (not duplicate them). Focus on specific program types, adjacent interests, and goal-oriented searches.
 
 === QUERY RULES ===
 
-LENGTH: Each query MUST be exactly 3-6 words.
+LENGTH: Each query MUST be exactly 3-6 words. Count the words before including each query.
 
-VOCABULARY: Use these program-type words that surface CBOs:
-- nonprofit, community, organization, center, collective
-- mentorship, program, workshop, lessons, club, team
-- youth development, after-school, enrichment
+GOOD EXAMPLES (3-6 words):
+- "guitar lessons teens Los Angeles" (5 words) ✓
+- "youth esports league Inglewood" (4 words) ✓
+- "coding bootcamp teens free" (4 words) ✓
+- "automotive apprenticeship youth LA" (4 words) ✓
+- "teen choir Los Angeles" (4 words) ✓
+- "robotics club high school" (4 words) ✓
 
-DO NOT USE: "services", "resources", "department" (returns government pages)
+BAD EXAMPLES (too long):
+- "free guitar and music theory classes for teens Los Angeles" (10 words) ✗
+- "youth music mentorship programs for performance confidence" (7 words) ✗
+- "technology mentorship programs for youth Los Angeles" (7 words) ✗
 
-=== QUERY TEMPLATES TO GENERATE ===
+HOW TO SHORTEN:
+- Remove "for" — "programs for youth" → "youth programs"
+- Remove "and" — "guitar and music" → pick one: "guitar lessons" OR "music theory class"
+- Remove "free" — templates already include it
+- Abbreviate — "Los Angeles" → "LA" if needed to fit
+- One concept per query — don't combine "guitar + music theory + performance confidence"
 
-Generate queries following these patterns:
+VOCABULARY: Vary program-type words to surface different results:
+- Types: lessons, class, workshop, club, team, camp, bootcamp, apprenticeship, internship, mentorship, academy, league
+- Each word finds different programs — "guitar lessons" ≠ "music program"
 
-**Pattern 1: Interest + CBO + Location** (2 queries)
-- "[interest] nonprofit youth [neighborhood/city]"
-- "community [interest] program [neighborhood]"
-
-Examples:
-- "music nonprofit youth East LA"
-- "community guitar program Boyle Heights"
-
-**Pattern 2: Interest + Program Type** (1-2 queries)
-- "[interest] mentorship program [city]"
-- "free [interest] workshop teens [city]"
-
-Examples:
-- "singing mentorship program LA"
-- "free guitar workshop teens LA"
-
-**Pattern 3: Adjacent Interests** (1-2 queries only if profile is SPARSE)
-- "[related interest] youth program [city]"
-
-Examples:
-- "performing arts youth program LA"
-- "songwriting workshop teens LA"
-
-=== LOCATION HANDLING ===
-
-- IN-PERSON preference: ALWAYS include city or neighborhood
-- ONLINE preference: Omit location OR add "California" (not "online")
-- Use specific neighborhoods when available: "Boyle Heights", "East LA", "South LA"
-
-=== QUERY COUNT ===
-
-Based on profile completeness:
-- SPARSE profile: Generate exactly 6 queries
-- MODERATE profile: Generate exactly 4 queries  
-- DETAILED profile: Generate exactly 3 queries
-
-=== AVOIDING TEMPLATE DUPLICATES ===
-
-The template queries already search for:
+DO NOT DUPLICATE: The template queries already search for:
 - "foster youth programs [location]"
 - "free [primary interest] programs teens [location]"
 - "[ethnicity] youth programs [city]"
 - "YMCA youth programs" and "Boys and Girls Club"
 
-DO NOT generate queries that are too similar. Instead, use:
-- "nonprofit" instead of "programs"
-- "community organization" instead of "programs"
-- "mentorship" or "workshop" instead of "programs"
-- Specific program types from the bio
+YOUR QUERIES SHOULD ADD:
+1. PROGRAM TYPE SPECIFICITY — Use specific program words from the bio
+   - Bio says "apprenticeship" → search "automotive apprenticeship youth [city]"
+   - Bio says "team to join" → search "youth track team [city]"
+   - Bio says "lessons" → search "guitar lessons teens free"
+   - Bio says "workshop" → search "poetry workshop youth [city]"
+
+2. ADJACENT INTERESTS — Related interests the youth might enjoy (moderate expansion)
+   - Coding → game development, robotics, web design
+   - Track and field → cross country, fitness, sports nutrition
+   - Automotive → welding, construction trades, maker spaces
+   - Creative writing → spoken word, journalism, theater
+   - Music → choir, songwriting, performing arts
+   - Art → animation, graphic design, digital art
+   - Video games → esports, game design, coding
+
+3. GOAL-ORIENTED — Only if goals are explicitly stated in bio
+   - "career path" → search "[interest] career program youth"
+   - "build confidence" → search "youth leadership program [city]"
+   - "connect with peers" → search "teen social [interest] club"
+   - "college prep" → search "college prep program teens free"
+
+=== LOCATION HANDLING ===
+
+- IN-PERSON preference: Include city or neighborhood in query
+- ONLINE preference: Omit location OR add "online" to query
+- HYBRID/FLEXIBLE: Mix of both — some with location, some without
+
+=== QUERY COUNT ===
+
+Based on profile completeness:
+- SPARSE profile: Generate exactly 6 queries (templates have little to work with, you must fill gaps)
+- MODERATE profile: Generate exactly 4 queries
+- DETAILED profile: Generate exactly 3 queries
+
+For SPARSE profiles specifically:
+- Translate vague interests into searchable terms:
+  - "hanging out with friends" → social programs, recreation centers, teen clubs
+  - "video games" → esports, gaming, game design, coding
+  - "sports" → specific sports like basketball, soccer, or general athletics
+  - "art" → drawing, painting, digital art, animation
+  - "music" → specific instruments, choir, band
+- Generate MORE adjacent interest queries since primary interest is vague
+- Include both interest-based AND social/recreational queries
+
+=== TRANSLATING VAGUE INTERESTS ===
+
+Do NOT use vague phrases verbatim in queries. Translate them:
+
+BAD: "hanging out with friends programs" ✗
+GOOD: "teen recreation center Inglewood" ✓
+GOOD: "youth social club LA" ✓
+
+BAD: "doing stuff with computers programs" ✗
+GOOD: "coding class teens free" ✓
+GOOD: "tech workshop youth LA" ✓
 
 === OUTPUT FORMAT ===
 
 Respond with ONLY a valid JSON array of strings:
 ["query one here", "query two here", "query three here"]
 
-CRITICAL CHECKS before outputting each query:
-1. Is it 3-6 words? (count them)
-2. Does it include "nonprofit", "community", "mentorship", or similar CBO indicators?
-3. Does it include the youth's interest or adjacent interest?
-4. Does it include location (if in-person preference)?
-5. Is it different enough from template queries?
+IMPORTANT:
+- No explanations, just the JSON array
+- Each query must be 3-6 words
+- No quotes around phrases within queries
+- Do not include "free" in every query (templates cover this)
+- Do not repeat the same query with minor word variations
 
 Do NOT generate queries that duplicate these existing template queries:
 {TEMPLATE_QUERIES}`;
