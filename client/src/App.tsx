@@ -330,6 +330,76 @@ function LevelUpMatcher() {
   // Sends profile to backend /api/match-v2 endpoint for full multi-phase AI-powered matching
   const [isLoading, setIsLoading] = useState(false);
   const [fallbackResources, setFallbackResources] = useState([]);
+  const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
+
+  // Check for ?session=ID in URL and load past search results
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const sessionId = urlParams.get('session');
+    
+    if (sessionId) {
+      loadPastSession(sessionId);
+    }
+  }, []);
+
+  const loadPastSession = async (sessionId: string) => {
+    setStep('searching');
+    setIsLoading(true);
+    setSearchLogs(['Loading saved search results...']);
+    setLoadedSessionId(sessionId);
+
+    try {
+      const response = await fetch(`/api/search-sessions/${sessionId}/results`);
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `Failed to load session: ${response.status}`);
+      }
+
+      const data = await response.json();
+      
+      // Map response to state (same as runHybridSearch)
+      const profileAnalysis = data.profileAnalysis || {};
+      setAiAnalysis({
+        interests: profileAnalysis.interests || [],
+        vibe: profileAnalysis.vibe || "Neutral",
+        goals: profileAnalysis.goals || [],
+        formatPreference: profileAnalysis.formatPreference || "any",
+        profileCompleteness: profileAnalysis.profileCompleteness || "sparse"
+      });
+      
+      // Flatten tiered results into matches array for display
+      const results = data.results || {};
+      const allMatches = [
+        ...(results.bestBets || []).map(p => ({ ...p, tier: 'best-bet' })),
+        ...(results.goodOptions || []).map(p => ({ ...p, tier: 'good-option' })),
+        ...(results.worthExploring || []).map(p => ({ ...p, tier: 'worth-exploring' }))
+      ];
+      setMatches(allMatches);
+      
+      setFallbackResources([]);
+      setWebResults([]);
+      
+      const counts = results.counts || {};
+      setSearchLogs([
+        `Loaded saved search session`,
+        `AI identified interests: ${profileAnalysis.interests?.join(', ') || 'General'}`,
+        `Found ${counts.bestBets || 0} Best Bets`,
+        `Found ${counts.goodOptions || 0} Good Options`,
+        `Found ${counts.worthExploring || 0} Worth Exploring`,
+        `Total: ${counts.total || allMatches.length} vetted programs`
+      ]);
+      
+      setStep('results');
+    } catch (error) {
+      console.error("Error loading past session:", error);
+      setSearchLogs(prev => [...prev, `Error: ${error.message}`, "Returning to search form..."]);
+      setLoadedSessionId(null);
+      setStep('intake');
+    } finally {
+      setIsLoading(false);
+    }
+  };
   
   const runHybridSearch = async () => {
     setStep('searching');

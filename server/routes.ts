@@ -969,6 +969,97 @@ export async function registerRoutes(
     }
   });
 
+  // Public endpoint to load past search results for display in the UI
+  app.get("/api/search-sessions/:id/results", async (req, res) => {
+    const { getSearchSessionExport } = await import("./searchStorage");
+    const { transformResultsForFrontend } = await import("./matchService");
+    const { id } = req.params;
+
+    if (!id) {
+      return res.status(400).json({ error: "Session ID is required" });
+    }
+
+    try {
+      const exportData = await getSearchSessionExport(id);
+
+      if (!exportData) {
+        return res.status(404).json({ error: "Search session not found" });
+      }
+
+      // Transform final programs into tiered results for frontend display
+      // Merge DB columns with programDetails to ensure all required fields are present
+      const programs = exportData.finalPrograms || [];
+      
+      const transformProgram = (p: typeof programs[0]) => {
+        const details = (p.programDetails || {}) as Record<string, unknown>;
+        
+        // Start with DB row fallbacks, then spread programDetails to preserve all original fields
+        const baseFields = {
+          id: p.id,
+          programName: p.programName,
+          organization: p.organizationName,
+          category: p.programType || p.focusArea,
+          eligibility: p.ageRange || '',
+          cost: p.cost || 'free',
+          isFree: p.cost === 'free',
+          format: p.format || 'in-person',
+          location: p.location,
+          signupUrl: p.signupUrl,
+          sourceUrl: p.url,
+          tier: p.tier,
+        };
+        
+        // Spread programDetails last to preserve its complete structure (name, matchReasons, matchScore, etc.)
+        return {
+          ...baseFields,
+          ...details,
+        };
+      };
+      
+      const bestBets = programs
+        .filter(p => p.tier === "best-bet")
+        .map(transformProgram);
+      const goodOptions = programs
+        .filter(p => p.tier === "good-option")
+        .map(transformProgram);
+      const worthExploring = programs
+        .filter(p => p.tier === "worth-exploring")
+        .map(transformProgram);
+
+      // Parse profile analysis from session
+      const session = exportData.session;
+      const profileAnalysis = session.profileAnalysis || {};
+
+      return res.json({
+        sessionId: id,
+        profileAnalysis,
+        results: {
+          bestBets,
+          goodOptions,
+          worthExploring,
+          counts: {
+            bestBets: bestBets.length,
+            goodOptions: goodOptions.length,
+            worthExploring: worthExploring.length,
+            total: programs.length,
+          },
+        },
+        metadata: {
+          createdAt: session.createdAt,
+          status: session.status,
+          userAge: session.inputAge,
+          userZip: session.inputZip,
+        },
+      });
+    } catch (error) {
+      console.error("Error loading search session results:", error);
+      return res.status(500).json({
+        error: "Failed to load search session",
+        message: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  });
+
   app.get("/api/search-sessions", async (req, res) => {
     if (!checkDevApiKey(req, res)) return;
 
