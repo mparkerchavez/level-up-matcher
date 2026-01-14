@@ -281,15 +281,32 @@ const ResultsCard = ({ program, tier }) => {
           {program.ages && <span> • Ages: {program.ages[0]}-{program.ages[1]}</span>}
           {program.category && <span> • {program.category}</span>}
         </div>
-        <a 
-          href={program.link} 
-          target="_blank" 
-          rel="noopener noreferrer"
-          className="text-sm font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1"
-          data-testid={`link-program-${program.id}`}
-        >
-          View Program <ArrowRight size={14} />
-        </a>
+        <div className="flex items-center gap-3">
+          <a 
+            href={program.sourceUrl || program.link} 
+            target="_blank" 
+            rel="noopener noreferrer"
+            className="text-sm font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1"
+            data-testid={`link-learn-more-${program.id}`}
+          >
+            Learn More <ArrowRight size={14} />
+          </a>
+          {program.signupUrl && program.signupUrl !== program.sourceUrl && (
+            <a 
+              href={program.signupUrl} 
+              target="_blank" 
+              rel="noopener noreferrer"
+              className="text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-md flex items-center gap-1"
+              data-testid={`link-apply-${program.id}`}
+            >
+              {program.signupMethod === 'online-form' ? 'Apply Now' :
+               program.signupMethod === 'email' ? 'Email Program' :
+               program.signupMethod === 'phone' ? 'Call to Apply' :
+               program.signupMethod === 'contact-required' ? 'Contact Program' :
+               'Apply Now'}
+            </a>
+          )}
+        </div>
       </div>
     </div>
   );

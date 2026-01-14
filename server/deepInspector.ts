@@ -475,6 +475,7 @@ function buildProgramObject(
     distanceEstimate: null,
     signupUrl: extracted.signupUrl || null,
     sourceUrl: candidate.url,
+    link: candidate.url, // Always use source URL for "Learn More" - signupUrl is separate for "Apply"
     signupMethod: normalizeSignupMethod(extracted.signupMethod),
     contactEmail: extracted.contactEmail || null,
     contactPhone: extracted.contactPhone || null,
