@@ -402,6 +402,9 @@ function LevelUpMatcher() {
   };
   
   const runHybridSearch = async () => {
+    console.log('=== SEARCH BUTTON CLICKED ===');
+    console.log('Profile data:', JSON.stringify(profile));
+    
     setStep('searching');
     setIsLoading(true);
     setSearchLogs(["Connecting to multi-phase matching engine..."]);
