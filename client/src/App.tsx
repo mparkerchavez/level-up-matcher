@@ -459,15 +459,6 @@ function LevelUpMatcher() {
               if (event.phase === 'complete') {
                 // Search finished - set results and transition
                 // Backend sends: { phase: "complete", results: { profileAnalysis, results: { bestBets, ... }, ... } }
-                console.log('Complete event received:', JSON.stringify(event, null, 2));
-                console.log('Results path check:', {
-                  hasResults: !!event.results,
-                  hasNestedResults: !!event.results?.results,
-                  bestBetsCount: event.results?.results?.bestBets?.length,
-                  goodOptionsCount: event.results?.results?.goodOptions?.length,
-                  worthExploringCount: event.results?.results?.worthExploring?.length
-                });
-                
                 const data = event.results || {};
                 const profileAnalysis = data.profileAnalysis || {};
                 
@@ -488,12 +479,6 @@ function LevelUpMatcher() {
                   ...(results.goodOptions || []).map(p => ({ ...p, tier: 'good-option' })),
                   ...(results.worthExploring || []).map(p => ({ ...p, tier: 'worth-exploring' }))
                 ];
-                console.log('Setting matches:', allMatches.length, 'programs');
-                console.log('Match tiers:', {
-                  bestBets: (results.bestBets || []).length,
-                  goodOptions: (results.goodOptions || []).length,
-                  worthExploring: (results.worthExploring || []).length
-                });
                 setMatches(allMatches);
 
                 // Store fallback resources
