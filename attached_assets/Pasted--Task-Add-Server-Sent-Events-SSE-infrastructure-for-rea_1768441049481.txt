@@ -1,0 +1,83 @@
+## Task: Add Server-Sent Events (SSE) infrastructure for real-time search progress
+
+## Context
+Currently, the search progress screen shows fake progress messages on a 15-second timer while the backend processes everything synchronously. We want to show real progress updates as each phase completes. This chunk adds the backend SSE infrastructure - the frontend will be updated in a later chunk.
+
+## Plan
+1. Create a new SSE endpoint for streaming search progress
+2. Create an event emitter utility that phases can call to send updates
+3. Modify the match pipeline to emit events at each phase completion
+4. Test that events stream correctly
+
+## Instructions
+
+### Step 1: Create SSE endpoint in server/routes.ts
+
+Add a new GET endpoint `/api/match-v2/stream` that:
+- Accepts the same profile parameters as the current POST endpoint (passed as query params or POST body - your choice, but document it)
+- Sets SSE headers: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive`
+- Keeps the connection open while the search runs
+- Sends events in SSE format: `data: ${JSON.stringify(eventData)}\n\n`
+- Sends a final "complete" event with the full results
+- Closes the connection when done
+
+### Step 2: Create event emitter utility
+
+Create a new file `server/progressEmitter.ts` that exports a function phases can call:
+
+```typescript
+// Each phase calls this to emit progress
+export function createProgressEmitter(res: Response) {
+  return {
+    emit: (phase: string, data: object) => {
+      const event = { phase, data, timestamp: Date.now() };
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    },
+    complete: (results: object) => {
+      res.write(`data: ${JSON.stringify({ phase: 'complete', results })}\n\n`);
+      res.end();
+    },
+    error: (message: string) => {
+      res.write(`data: ${JSON.stringify({ phase: 'error', message })}\n\n`);
+      res.end();
+    }
+  };
+}
+```
+
+### Step 3: Modify matchService.ts to accept and use the emitter
+
+Update the main orchestration function to:
+- Accept an optional `emitter` parameter
+- Call `emitter.emit()` at the completion of each phase with relevant data
+
+Here's what each phase should emit:
+
+1. **Profile Analysis**: `{ interests: [...], formatPreference: '...', completeness: '...' }`
+2. **Query Generation**: `{ queryCount: N, sampleQueries: [first 3 queries] }`
+3. **Google Search**: `{ totalResults: N }`
+4. **Coarse Filter**: `{ kept: N, discarded: N }`
+5. **Firecrawl**: `{ pagesScraped: N, samplePrograms: [first 3 program names if available] }`
+6. **Deep Inspection**: `{ programsEvaluated: N, programNames: [...] }`
+7. **Quality Gate**: `{ passed: boolean, retryReason: '...' or null }`
+8. **Final Ranking**: `{ bestBets: N, goodOptions: N, worthExploring: N }`
+
+### Step 4: Keep existing POST endpoint working
+
+The existing POST `/api/match-v2` endpoint should continue to work as-is (no emitter, returns full response). The new SSE endpoint is additive.
+
+## Testing
+
+1. Start the server
+2. Use curl to test the SSE endpoint:
+   ```
+   curl -N "http://localhost:5000/api/match-v2/stream?age=16&zip=90033&bio=Youth%20loves%20music%20and%20guitar"
+   ```
+3. You should see events streaming in real-time as each phase completes, formatted as:
+   ```
+   data: {"phase":"profile-analysis","data":{...},"timestamp":1234567890}
+   
+   data: {"phase":"query-generation","data":{...},"timestamp":1234567891}
+   ```
+4. Verify the final "complete" event contains the full results
+5. Verify the existing POST endpoint still works normally
