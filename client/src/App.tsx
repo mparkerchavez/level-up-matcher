@@ -808,13 +808,16 @@ function LevelUpMatcher() {
             {/* Essential Structured Data */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Age</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Age (10-26)</label>
                 <input 
                   type="number" 
+                  min="10"
+                  max="26"
                   className="w-full p-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-primary"
                   placeholder="e.g. 14"
                   value={profile.age}
                   onChange={e => setProfile({...profile, age: e.target.value})}
+                  data-testid="input-age"
                 />
               </div>
               <div>
@@ -877,9 +880,27 @@ function LevelUpMatcher() {
             </div>
 
             <div className="pt-2">
+              {/* Validation helper */}
+              {profile.age && (Number(profile.age) < 10 || Number(profile.age) > 26) && (
+                <p className="text-sm text-red-500 mb-2" data-testid="text-age-error">
+                  Age must be between 10 and 26 years old.
+                </p>
+              )}
+              {profile.zip && !/^\d{5}$/.test(profile.zip) && (
+                <p className="text-sm text-red-500 mb-2" data-testid="text-zip-error">
+                  Please enter a valid 5-digit ZIP code.
+                </p>
+              )}
               <button 
                 onClick={runHybridSearch}
-                disabled={!profile.age || !profile.zip || !profile.bio}
+                disabled={
+                  !profile.age || 
+                  !profile.zip || 
+                  !profile.bio ||
+                  Number(profile.age) < 10 || 
+                  Number(profile.age) > 26 ||
+                  !/^\d{5}$/.test(profile.zip)
+                }
                 className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-3 rounded-lg flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
               >
                 <Sparkles size={18} /> Analyze & Find Matches
