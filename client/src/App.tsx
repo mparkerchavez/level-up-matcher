@@ -404,40 +404,12 @@ function LevelUpMatcher() {
   const runHybridSearch = async () => {
     setStep('searching');
     setIsLoading(true);
-    setSearchLogs([
-      "Connecting to multi-phase matching engine...",
-      "Phase 1: Analyzing profile with AI..."
-    ]);
+    setSearchLogs(["Connecting to multi-phase matching engine..."]);
 
-    // Progressive log updates reflecting the actual multi-phase process
-    const phaseMessages = [
-      "Phase 2: Generating search queries (template + AI)...",
-      "Phase 3: Executing searches across multiple sources...",
-      "Phase 4: Coarse filtering (FREE, NON-PROFIT, LOCAL)...",
-      "Phase 5: Deep inspection with web scraping...",
-      "Phase 6: Quality assessment and iteration...",
-      "Organizing results by match quality...",
-      "Calculating final match scores..."
-    ];
-    let messageIndex = 0;
-    let intervalCleared = false;
-
-    const logInterval = setInterval(() => {
-      if (!intervalCleared && messageIndex < phaseMessages.length) {
-        setSearchLogs(prev => [...prev, phaseMessages[messageIndex]]);
-        messageIndex++;
-      }
-    }, 15000); // 15-second intervals for the full 2-3 minute process
-    
-    const clearLogInterval = () => {
-      if (!intervalCleared) {
-        intervalCleared = true;
-        clearInterval(logInterval);
-      }
-    };
+    const abortController = new AbortController();
 
     try {
-      const response = await fetch('/api/match-v2', {
+      const response = await fetch('/api/match-v2/stream', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -448,7 +420,8 @@ function LevelUpMatcher() {
           ethnicity: profile.ethnicity || 'Not specified',
           gender: profile.gender || 'Not specified',
           bio: profile.bio
-        })
+        }),
+        signal: abortController.signal,
       });
 
       if (!response.ok) {
@@ -456,58 +429,106 @@ function LevelUpMatcher() {
         throw new Error(errorData.message || `API request failed: ${response.status}`);
       }
 
-      const data = await response.json();
-      
-      // Map v2 response to state
-      const profileAnalysis = data.profileAnalysis || {};
-      setAiAnalysis({
-        interests: profileAnalysis.interests || [],
-        vibe: profileAnalysis.vibe || "Neutral",
-        goals: profileAnalysis.goals || [],
-        formatPreference: profileAnalysis.formatPreference || "any",
-        profileCompleteness: profileAnalysis.profileCompleteness || "sparse"
-      });
-      
-      // Flatten tiered results into matches array for display
-      const results = data.results || {};
-      const allMatches = [
-        ...(results.bestBets || []).map(p => ({ ...p, tier: 'best-bet' })),
-        ...(results.goodOptions || []).map(p => ({ ...p, tier: 'good-option' })),
-        ...(results.worthExploring || []).map(p => ({ ...p, tier: 'worth-exploring' }))
-      ];
-      setMatches(allMatches);
-      
-      // Store fallback resources
-      setFallbackResources(data.fallbackResources || []);
-      setWebResults([]); // Clear old web results
-      
-      const counts = results.counts || {};
-      setSearchLogs(prev => [
-        ...prev,
-        `AI identified interests: ${profileAnalysis.interests?.join(', ') || 'General'}`,
-        `Found ${counts.bestBets || 0} Best Bets`,
-        `Found ${counts.goodOptions || 0} Good Options`,
-        `Found ${counts.worthExploring || 0} Worth Exploring`,
-        `Total: ${counts.total || allMatches.length} vetted programs`,
-        data.metadata?.processingTimeMs ? `Completed in ${Math.round(data.metadata.processingTimeMs / 1000)}s` : ''
-      ].filter(Boolean));
-      
-      setStep('results');
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+
+      if (!reader) {
+        throw new Error('No response body');
+      }
+
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+
+        // Parse SSE events from buffer
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || ''; // Keep incomplete line in buffer
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            const jsonStr = line.slice(6); // Remove 'data: ' prefix
+
+            try {
+              const event = JSON.parse(jsonStr);
+
+              if (event.phase === 'complete') {
+                // Search finished - set results and transition
+                const data = event.data || {};
+                const profileAnalysis = data.profileAnalysis || {};
+                setAiAnalysis({
+                  interests: profileAnalysis.interests || [],
+                  vibe: profileAnalysis.vibe || "Neutral",
+                  goals: profileAnalysis.goals || [],
+                  formatPreference: profileAnalysis.formatPreference || "any",
+                  profileCompleteness: profileAnalysis.profileCompleteness || "sparse"
+                });
+
+                // Flatten tiered results into matches array for display
+                const results = data.results || {};
+                const allMatches = [
+                  ...(results.bestBets || []).map(p => ({ ...p, tier: 'best-bet' })),
+                  ...(results.goodOptions || []).map(p => ({ ...p, tier: 'good-option' })),
+                  ...(results.worthExploring || []).map(p => ({ ...p, tier: 'worth-exploring' }))
+                ];
+                setMatches(allMatches);
+
+                // Store fallback resources
+                setFallbackResources(data.fallbackResources || []);
+                setWebResults([]); // Clear old web results
+
+                const counts = results.counts || {};
+                setSearchLogs(prev => [
+                  ...prev,
+                  `Found ${counts.bestBets || 0} Best Bets`,
+                  `Found ${counts.goodOptions || 0} Good Options`,
+                  `Found ${counts.worthExploring || 0} Worth Exploring`,
+                  `Total: ${counts.total || allMatches.length} vetted programs`,
+                  data.metadata?.processingTimeMs ? `Completed in ${Math.round(data.metadata.processingTimeMs / 1000)}s` : ''
+                ].filter(Boolean));
+
+                setIsLoading(false);
+                setStep('results');
+              } else if (event.phase === 'error') {
+                // Handle error from backend
+                throw new Error(event.message || 'Search failed');
+              } else {
+                // Progress update - add the playful message to logs
+                if (event.message) {
+                  setSearchLogs(prev => [...prev, event.message]);
+                }
+              }
+            } catch (parseError) {
+              // Only log parse errors, don't break the stream
+              if (parseError instanceof SyntaxError) {
+                console.error('Failed to parse SSE event:', parseError);
+              } else {
+                throw parseError; // Re-throw non-parse errors
+              }
+            }
+          }
+        }
+      }
     } catch (error) {
       console.error("Error in multi-phase search:", error);
-      clearLogInterval(); // Stop logging immediately on error BEFORE async fallback
-      setSearchLogs(prev => [...prev, "Error connecting to server. Using local fallback..."]);
       
+      // Don't show abort errors
+      if (error.name === 'AbortError') {
+        return;
+      }
+      
+      setSearchLogs(prev => [...prev, "Error connecting to server. Using local fallback..."]);
+
       // Fallback to local matching if API fails
       const fallbackData = { interests: [], vibe: "Neutral" };
       setAiAnalysis(fallbackData);
-      setIsLoading(false); // Set loading false before async fallback
+      setIsLoading(false);
       await finishSearch(fallbackData);
-      return; // Exit early, don't hit finally
     }
-    
-    clearLogInterval();
-    setIsLoading(false);
   };
 
   const finishSearch = async (analysisData) => {
