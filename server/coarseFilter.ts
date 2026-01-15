@@ -157,9 +157,6 @@ const POSITIVE_KEYWORDS: string[] = [
  * Known good organizations - scoring boost
  */
 const KNOWN_GOOD_ORGS: string[] = [
-  "ymca",
-  "boys and girls club",
-  "boys & girls club",
   "big brothers big sisters",
   "peace4kids",
   "826la",
