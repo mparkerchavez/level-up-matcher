@@ -864,10 +864,10 @@ export async function registerRoutes(
     }
 
     const ageNum = Number(age);
-    if (isNaN(ageNum) || ageNum < 10 || ageNum > 26) {
+    if (isNaN(ageNum) || ageNum < 5 || ageNum > 25) {
       return res.status(400).json({
         error: "Invalid age",
-        message: "Age must be between 10 and 26",
+        message: "Age must be between 5 and 25",
       });
     }
 
@@ -948,10 +948,10 @@ export async function registerRoutes(
     }
 
     const ageNum = Number(age);
-    if (isNaN(ageNum) || ageNum < 10 || ageNum > 26) {
+    if (isNaN(ageNum) || ageNum < 5 || ageNum > 25) {
       return res.status(400).json({
         error: "Invalid age",
-        message: "Age must be between 10 and 26",
+        message: "Age must be between 5 and 25",
       });
     }
 

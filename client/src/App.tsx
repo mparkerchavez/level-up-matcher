@@ -808,11 +808,11 @@ function LevelUpMatcher() {
             {/* Essential Structured Data */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Age (10-26)</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Age (5-25)</label>
                 <input 
                   type="number" 
-                  min="10"
-                  max="26"
+                  min="5"
+                  max="25"
                   className="w-full p-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-primary"
                   placeholder="e.g. 14"
                   value={profile.age}
@@ -881,9 +881,9 @@ function LevelUpMatcher() {
 
             <div className="pt-2">
               {/* Validation helper */}
-              {profile.age && (Number(profile.age) < 10 || Number(profile.age) > 26) && (
+              {profile.age && (Number(profile.age) < 5 || Number(profile.age) > 25) && (
                 <p className="text-sm text-red-500 mb-2" data-testid="text-age-error">
-                  Age must be between 10 and 26 years old.
+                  Age must be between 5 and 25 years old.
                 </p>
               )}
               {profile.zip && !/^\d{5}$/.test(profile.zip) && (
@@ -897,8 +897,8 @@ function LevelUpMatcher() {
                   !profile.age || 
                   !profile.zip || 
                   !profile.bio ||
-                  Number(profile.age) < 10 || 
-                  Number(profile.age) > 26 ||
+                  Number(profile.age) < 5 || 
+                  Number(profile.age) > 25 ||
                   !/^\d{5}$/.test(profile.zip)
                 }
                 className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-3 rounded-lg flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
