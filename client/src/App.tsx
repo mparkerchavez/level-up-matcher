@@ -12,6 +12,8 @@ import { queryClient } from "./lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 // --- PHASE PROGRESS TYPES AND MAPPING ---
 
@@ -860,14 +862,9 @@ function LevelUpMatcher() {
 
             {/* The Unified "Story" Field */}
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-sm font-medium text-slate-700">
-                  Tell us about the youth...
-                </label>
-                <span className="text-xs font-semibold text-secondary bg-accent px-2 py-0.5 rounded border border-secondary/20 flex items-center gap-1">
-                  <BrainCircuit size={10} /> AI Powered
-                </span>
-              </div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Tell us about the youth...
+              </label>
               <textarea 
                 className="w-full p-3 border border-slate-300 rounded-md focus:ring-2 focus:ring-primary h-32 text-sm"
                 placeholder="Describe their interests, hobbies, and personality. (e.g. 'He loves video games but is shy in big groups' or 'She wants to learn hair styling and is very energetic.')"
@@ -875,7 +872,7 @@ function LevelUpMatcher() {
                 onChange={e => setProfile({...profile, bio: e.target.value})}
               />
               <p className="text-xs text-slate-500 mt-1">
-                Our AI will analyze this text to identify interests, personality needs, and match them with the best programs.
+                This helps us find programs that match their interests and personality.
               </p>
             </div>
 
@@ -963,27 +960,64 @@ function LevelUpMatcher() {
                 </div>
               </div>
               
-              {/* AI Analysis Summary Block */}
-              {aiAnalysis && (
-                <div className="bg-accent border border-secondary/20 rounded-lg p-3 text-sm">
-                  <div className="flex items-center gap-2 mb-2 text-primary font-semibold">
-                    <BrainCircuit size={14} /> AI Analysis Summary
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <span className="text-xs text-slate-500 uppercase tracking-wide font-bold self-center">Identified Interests:</span>
-                    {aiAnalysis.interests.length > 0 ? (
-                      aiAnalysis.interests.map((int, i) => (
-                        <span key={i} className="bg-white px-2 py-0.5 rounded text-primary border border-primary/20 text-xs">{int}</span>
-                      ))
-                    ) : (
-                      <span className="text-xs text-slate-400 italic">None detected (showing general)</span>
+              {/* Search Profile Card */}
+              {(profile.age && profile.zip && aiAnalysis) && (
+                <Card data-testid="card-search-profile" className="bg-accent">
+                  <CardHeader className="p-3 pb-0">
+                    <CardTitle className="flex items-center gap-2 text-sm text-primary" data-testid="text-profile-header">
+                      <User size={14} /> Search Profile
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-3 pt-2 text-sm">
+                    {/* Demographics row */}
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 mb-3 text-xs" data-testid="section-demographics">
+                      <div className="flex items-center gap-1">
+                        <span className="text-slate-500 font-medium" data-testid="label-age">Age:</span>
+                        <span className="text-slate-700" data-testid="text-profile-age">{profile.age}</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="text-slate-500 font-medium" data-testid="label-zip">Zip:</span>
+                        <span className="text-slate-700" data-testid="text-profile-zip">{profile.zip}</span>
+                      </div>
+                      {profile.ethnicity && (
+                        <div className="flex items-center gap-1">
+                          <span className="text-slate-500 font-medium" data-testid="label-ethnicity">Ethnicity:</span>
+                          <span className="text-slate-700" data-testid="text-profile-ethnicity">{profile.ethnicity}</span>
+                        </div>
+                      )}
+                      {profile.gender && (
+                        <div className="flex items-center gap-1">
+                          <span className="text-slate-500 font-medium" data-testid="label-gender">Gender:</span>
+                          <span className="text-slate-700" data-testid="text-profile-gender">{profile.gender}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bio summary */}
+                    {profile.bio && (
+                      <div className="mb-3" data-testid="section-bio-summary">
+                        <span className="text-xs text-slate-500 font-medium" data-testid="label-about">About:</span>
+                        <p className="text-xs text-slate-700 mt-0.5 line-clamp-2" data-testid="text-profile-bio">{profile.bio}</p>
+                      </div>
                     )}
-                  </div>
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    <span className="text-xs text-slate-500 uppercase tracking-wide font-bold self-center">Personality Vibe:</span>
-                    <span className="bg-white px-2 py-0.5 rounded text-primary border border-primary/20 text-xs">{aiAnalysis.vibe}</span>
-                  </div>
-                </div>
+
+                    {/* Extracted interests and vibe */}
+                    <div className="flex flex-wrap gap-1.5 mb-2" data-testid="section-interests">
+                      <span className="text-xs text-slate-500 font-medium self-center" data-testid="label-interests">Interests:</span>
+                      {aiAnalysis.interests.length > 0 ? (
+                        aiAnalysis.interests.map((int, i) => (
+                          <Badge key={i} variant="secondary" className="text-xs" data-testid={`badge-interest-${i}`}>{int}</Badge>
+                        ))
+                      ) : (
+                        <span className="text-xs text-slate-400 italic" data-testid="text-no-interests">General</span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5" data-testid="section-vibe">
+                      <span className="text-xs text-slate-500 font-medium self-center" data-testid="label-vibe">Vibe:</span>
+                      <Badge variant="secondary" className="text-xs" data-testid="badge-vibe">{aiAnalysis.vibe}</Badge>
+                    </div>
+                  </CardContent>
+                </Card>
               )}
             </div>
 
