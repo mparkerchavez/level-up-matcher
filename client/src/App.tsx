@@ -718,7 +718,7 @@ function LevelUpMatcher() {
                 <BrainCircuit className="text-primary animate-pulse" size={24} />
               </div>
             </div>
-            <div className="w-full max-w-sm space-y-3">
+            <div className="w-full max-w-2xl space-y-2">
               {searchLogs.map((log, i) => (
                 <div key={i} className="flex items-center gap-2 text-sm text-slate-600 animate-fadeIn">
                   <CheckCircle size={14} className="text-emerald-500 shrink-0" />
