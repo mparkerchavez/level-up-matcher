@@ -12,6 +12,10 @@ export function createProgressEmitter(res: Response): ProgressEmitter {
     try {
       if (!res.writableEnded && !res.destroyed) {
         res.write(data);
+        // Flush immediately to prevent buffering in proxies/iframes
+        if (typeof (res as any).flush === 'function') {
+          (res as any).flush();
+        }
         return true;
       }
     } catch (e) {

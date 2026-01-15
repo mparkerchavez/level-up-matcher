@@ -955,12 +955,15 @@ export async function registerRoutes(
       });
     }
 
-    // Set SSE headers
+    // Set SSE headers with anti-buffering to work in iframes/proxies
     res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("Connection", "keep-alive");
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
+    
+    // Send initial comment to establish connection and flush proxy buffers
+    res.write(": SSE connection established\n\n");
 
     // Track if client disconnected
     let clientDisconnected = false;
