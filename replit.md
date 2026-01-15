@@ -84,6 +84,8 @@ Storage functions are in `server/searchStorage.ts` and are called during the sea
 - Called automatically by `progressEmitter.ts` for each phase
 - Includes fallback messages if Gemini fails or is slow
 - SSE events now include a `message` field with the playful text
+- **Interest Threading**: After profile analysis, user interests are stored in the emitter and automatically included in all subsequent progress messages for personalized updates (e.g., "Searching for music programs...")
+- **Deep Inspection Sub-Progress**: Emits `deep-inspection-item` events for each program being evaluated, filling the 2+ minute gap with individual program updates
 
 ### Search Services
 - **Google Custom Search API**: Used to search for youth programs based on Gemini-generated queries.
