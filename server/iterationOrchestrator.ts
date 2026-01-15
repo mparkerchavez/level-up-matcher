@@ -256,7 +256,7 @@ export async function orchestrateSearch(
 
     progressEmitter.emit("quality-gate", {
       passed: decision === "proceed",
-      retryReason: decision === "retry" ? "Looking for more high-quality matches" : null,
+      retryReason: decision === "iterate" ? "Looking for more high-quality matches" : null,
       bestBetsCount: assessment.bestBetsCount,
       goodOptionsCount: assessment.goodOptionsCount,
       iteration: iterationCount,
