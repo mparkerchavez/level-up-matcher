@@ -11,6 +11,7 @@ import { deepInspectCandidates, organizeByTier } from "./deepInspector";
 import { orchestrateSearch } from "./iterationOrchestrator";
 import { findMatches, transformResultsForFrontend } from "./matchService";
 import { getFallbackResources } from "./fallbackResources";
+import { createProgressEmitter } from "./progressEmitter";
 import type { YouthProfileInput } from "./types";
 
 interface SearchResult {
@@ -920,6 +921,93 @@ export async function registerRoutes(
         fallbackResources: getFallbackResources(),
         suggestion: "Please try again or use the resources below to find programs directly",
       });
+    }
+  });
+
+  // SSE endpoint for real-time search progress
+  // Usage: POST /api/match-v2/stream with JSON body { age, zip, bio, ethnicity?, gender? }
+  // Returns Server-Sent Events with progress updates, final event contains complete results
+  app.post("/api/match-v2/stream", async (req, res) => {
+    const { age, zip, ethnicity, gender, bio } = req.body;
+
+    if (!age || !zip || !bio) {
+      return res.status(400).json({
+        error: "Missing required fields",
+        message: "Profile requires age, zip, and bio fields",
+        requiredFields: ["age", "zip", "bio"],
+        optionalFields: ["ethnicity", "gender"],
+      });
+    }
+
+    const ageNum = Number(age);
+    if (isNaN(ageNum) || ageNum < 10 || ageNum > 26) {
+      return res.status(400).json({
+        error: "Invalid age",
+        message: "Age must be between 10 and 26",
+      });
+    }
+
+    const zipStr = String(zip).trim();
+    if (!/^\d{5}$/.test(zipStr)) {
+      return res.status(400).json({
+        error: "Invalid ZIP code",
+        message: "ZIP code must be 5 digits",
+      });
+    }
+
+    // Set SSE headers
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders();
+
+    const emitter = createProgressEmitter(res);
+
+    const input: YouthProfileInput = {
+      age: ageNum,
+      zip: zipStr,
+      ethnicity: ethnicity || "Not specified",
+      gender: gender || "Not specified",
+      bio: String(bio).trim(),
+    };
+
+    try {
+      console.log(`\n========================================`);
+      console.log(`SSE Match request: age=${input.age}, zip=${input.zip}`);
+      console.log(`Bio: "${input.bio.substring(0, 100)}${input.bio.length > 100 ? "..." : ""}"`);
+      console.log(`========================================\n`);
+
+      const result = await findMatches(input, { emitter });
+
+      const transformedResults = transformResultsForFrontend(result.results);
+
+      const response = {
+        input: result.input,
+        location: result.location,
+        profileAnalysis: {
+          interests: result.profileAnalysis.combined.searchInterests,
+          vibe: result.profileAnalysis.combined.vibe,
+          formatPreference: result.profileAnalysis.combined.formatPreference,
+          goals: result.profileAnalysis.combined.goals,
+          profileCompleteness: result.profileAnalysis.profileCompleteness,
+        },
+        results: transformedResults,
+        status: result.status,
+        fallbackResources: result.fallbackResources,
+        metadata: result.metadata,
+      };
+
+      console.log(`\n========================================`);
+      console.log(`SSE Match complete: ${response.results.counts.total} programs found`);
+      console.log(`Best bets: ${response.results.counts.bestBets}, Good options: ${response.results.counts.goodOptions}`);
+      console.log(`Processing time: ${response.metadata.processingTimeMs}ms`);
+      console.log(`========================================\n`);
+
+      emitter.complete(response);
+    } catch (error) {
+      console.error("Error in match-v2/stream:", error);
+      emitter.error(error instanceof Error ? error.message : "An unexpected error occurred");
     }
   });
 
