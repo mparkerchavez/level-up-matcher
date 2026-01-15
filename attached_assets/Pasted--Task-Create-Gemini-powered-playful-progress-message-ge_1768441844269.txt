@@ -1,0 +1,201 @@
+## Task: Create Gemini-powered playful progress message generator
+
+## Context
+We have SSE infrastructure streaming raw phase data (interests, query counts, program names, etc.). Now we need to transform that raw data into playful, character-filled messages that give the app personality - think CARROT Weather but friendly instead of snarky. A helpful sidekick who's genuinely excited about finding programs for youth.
+
+## Plan
+1. Create a progress message generator module
+2. Define the character personality in a system prompt
+3. Create a function that takes phase data and returns a playful 1-2 sentence message
+4. Optimize for speed (minimal input, constrained output)
+5. Integrate it into the SSE endpoint
+6. Test message quality and measure latency impact
+
+## Instructions
+
+### Step 1: Create new file `server/progressMessageGenerator.ts`
+
+```typescript
+import { GoogleGenerativeAI } from "@google/generative-ai";
+
+// Initialize Gemini - reuse existing pattern from your codebase
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
+
+const CHARACTER_PROMPT = `You are a friendly, playful assistant helping find mentorship programs for foster youth. Your personality:
+- Warm and encouraging, genuinely excited about the mission
+- Quirky and fun, but never snarky or sarcastic
+- Brief and punchy - always respond in 1-2 short sentences max
+- Use casual language, contractions, and occasional playful expressions
+- Never use emojis
+- Focus on what's happening, not technical details
+
+You'll receive a phase name and some data. Generate a brief, playful progress message.
+
+Examples of your tone:
+- "Ooh, a music lover who plays guitar! This is gonna be fun..."
+- "Casting a wide net for programs near Encino..."
+- "Found some promising stuff! Tossing out the obvious misses..."
+- "Taking a closer look at Harmony Project..."`;
+
+interface PhaseData {
+  phase: string;
+  data: Record<string, any>;
+}
+
+export async function generateProgressMessage(phaseData: PhaseData): Promise<string> {
+  const { phase, data } = phaseData;
+  
+  // Build a minimal prompt with just the key info
+  let contextSnippet = "";
+  
+  switch (phase) {
+    case "profile-analysis":
+      contextSnippet = `Phase: Analyzing youth profile
+Interests found: ${data.interests?.slice(0, 3).join(", ") || "general"}
+Format preference: ${data.formatPreference || "flexible"}`;
+      break;
+      
+    case "query-generation":
+      contextSnippet = `Phase: Creating search queries
+Number of searches: ${data.queryCount || "several"}
+Sample query: "${data.sampleQueries?.[0] || "youth programs"}"`;
+      break;
+      
+    case "google-search":
+      contextSnippet = `Phase: Searching the web
+Total results found: ${data.totalResults || "many"}`;
+      break;
+      
+    case "coarse-filter":
+      contextSnippet = `Phase: Initial filtering
+Kept: ${data.kept || "some"} promising results
+Filtered out: ${data.discarded || "some"} that didn't fit`;
+      break;
+      
+    case "firecrawl":
+      contextSnippet = `Phase: Reading program websites
+Pages being checked: ${data.pagesScraped || "several"}
+Programs spotted: ${data.samplePrograms?.slice(0, 2).join(", ") || "a few interesting ones"}`;
+      break;
+      
+    case "deep-inspection":
+      contextSnippet = `Phase: Evaluating programs in detail
+Programs being evaluated: ${data.programNames?.slice(0, 2).join(", ") || "several options"}
+Total count: ${data.programsEvaluated || "a handful"}`;
+      break;
+      
+    case "quality-gate":
+      if (data.passed) {
+        contextSnippet = `Phase: Quality check
+Status: Found enough good matches, wrapping up!`;
+      } else {
+        contextSnippet = `Phase: Quality check
+Status: Need more options, trying a different approach...
+Reason: ${data.retryReason || "looking for better matches"}`;
+      }
+      break;
+      
+    case "final-ranking":
+      contextSnippet = `Phase: Organizing final results
+Best Bets: ${data.bestBets || 0}
+Good Options: ${data.goodOptions || 0}
+Worth Exploring: ${data.worthExploring || 0}`;
+      break;
+      
+    default:
+      contextSnippet = `Phase: ${phase}\nData: ${JSON.stringify(data).slice(0, 100)}`;
+  }
+
+  try {
+    const model = genAI.getGenerativeModel({ 
+      model: "gemini-2.0-flash",
+      generationConfig: {
+        maxOutputTokens: 60,  // Keep responses very short
+        temperature: 0.8,     // Some creativity but not too wild
+      }
+    });
+
+    const result = await model.generateContent([
+      { text: CHARACTER_PROMPT },
+      { text: contextSnippet }
+    ]);
+
+    const response = result.response.text().trim();
+    
+    // Fallback if response is empty or too long
+    if (!response || response.length > 150) {
+      return getFallbackMessage(phase, data);
+    }
+    
+    return response;
+  } catch (error) {
+    console.error("Error generating progress message:", error);
+    return getFallbackMessage(phase, data);
+  }
+}
+
+// Fallback messages if Gemini fails or is slow
+function getFallbackMessage(phase: string, data: Record<string, any>): string {
+  const fallbacks: Record<string, string> = {
+    "profile-analysis": `Getting to know this youth... ${data.interests?.[0] ? `looks like they're into ${data.interests[0]}!` : "let's see what we can find!"}`,
+    "query-generation": "Cooking up some clever searches...",
+    "google-search": `Searching far and wide... found ${data.totalResults || "lots of"} possibilities!`,
+    "coarse-filter": "Sorting through results to find the good stuff...",
+    "firecrawl": "Peeking at program websites...",
+    "deep-inspection": `Taking a closer look at ${data.programNames?.[0] || "some programs"}...`,
+    "quality-gate": data.passed ? "Got some good options! Almost done..." : "Hmm, let me try a different angle...",
+    "final-ranking": "Organizing the results by how well they match..."
+  };
+  
+  return fallbacks[phase] || "Working on it...";
+}
+```
+
+### Step 2: Integrate into SSE endpoint in `server/routes.ts`
+
+Import the generator at the top of the file:
+```typescript
+import { generateProgressMessage } from "./progressMessageGenerator";
+```
+
+Modify the SSE endpoint to generate playful messages before emitting. Find where `emitter.emit()` is called and wrap it:
+
+```typescript
+// Before emitting each phase, generate a playful message
+const playfulMessage = await generateProgressMessage({ phase: phaseName, data: phaseData });
+
+emitter.emit(phaseName, {
+  ...phaseData,
+  message: playfulMessage  // Add the playful message to the event
+});
+```
+
+The exact integration depends on how the current emit calls are structured. The key is:
+1. After each phase completes and before emitting, call `generateProgressMessage()`
+2. Add the returned `message` string to the emitted data object
+
+### Step 3: Verify the Gemini model name
+
+Check what Gemini model is used elsewhere in the codebase (likely in `profileAnalyzer.ts` or `deepInspector.ts`) and use the same model string. If it's different from "gemini-2.0-flash", update the model name in the generator.
+
+## Testing
+
+1. Run a test search using curl:
+```
+curl -X POST http://localhost:5000/api/match-v2/stream \
+  -H "Content-Type: application/json" \
+  -d '{"age":16,"zip":"90033","bio":"Youth loves music and guitar"}'
+```
+
+2. Verify each event now includes a `message` field with a playful string
+
+3. Note the approximate time between events - we want to see if Gemini adds noticeable delay
+
+4. Check that messages have personality and vary (not repetitive)
+
+5. Test the fallback by temporarily breaking the Gemini API key - should still get reasonable messages
+
+Example expected output:
+```
+data: {"phase":"profile-analysis","data":{...},"message":"Ooh, a guitar player who loves music! Let's find something awesome...","timestamp":...}
+```
