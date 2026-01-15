@@ -4,7 +4,7 @@ import {
   Search, MapPin, User, Heart, Star, CheckCircle, 
   XCircle, AlertTriangle, ArrowRight, Download, 
   Filter, Sparkles, BookOpen, Monitor, Music, 
-  Briefcase, Smile, FileText, BrainCircuit, ChevronDown, ChevronRight, Circle
+  Briefcase, Smile, FileText, BrainCircuit, Circle, Loader2
 } from 'lucide-react';
 import { PROGRAM_DATABASE } from "./data";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -20,7 +20,6 @@ interface PhaseProgress {
   displayName: string;
   status: 'in-progress' | 'complete';
   messages: string[];
-  summary?: string;
 }
 
 const phaseDisplayNames: Record<string, string> = {
@@ -35,88 +34,50 @@ const phaseDisplayNames: Record<string, string> = {
   'final-ranking': 'Organizing Results'
 };
 
-function generatePhaseSummary(phase: PhaseProgress): string {
-  const lastMessage = phase.messages[phase.messages.length - 1];
-  if (lastMessage && lastMessage.length > 60) {
-    return lastMessage.substring(0, 57) + '...';
-  }
-  return lastMessage || 'Complete';
-}
-
-// --- COLLAPSIBLE PROGRESS DISPLAY COMPONENT ---
+// --- SIMPLIFIED PROGRESS DISPLAY COMPONENT ---
 
 function ProgressDisplay({ 
-  phaseProgress, 
-  expandedPhases, 
-  setExpandedPhases 
+  phaseProgress 
 }: { 
-  phaseProgress: PhaseProgress[], 
-  expandedPhases: Set<string>, 
-  setExpandedPhases: React.Dispatch<React.SetStateAction<Set<string>>> 
+  phaseProgress: PhaseProgress[]
 }) {
-  const togglePhase = (phase: string) => {
-    setExpandedPhases(prev => {
-      const next = new Set(prev);
-      if (next.has(phase)) {
-        next.delete(phase);
-      } else {
-        next.add(phase);
-      }
-      return next;
-    });
-  };
-
   return (
-    <div className="w-full max-w-2xl space-y-3">
+    <div className="w-full max-w-2xl space-y-4 px-5">
       {phaseProgress.map((phase) => {
-        const isExpanded = expandedPhases.has(phase.phase);
         const isCurrentPhase = phase.status === 'in-progress';
         const isComplete = phase.status === 'complete';
+        
+        // Show only the latest message (especially important for deep-inspection)
+        const displayMessage = phase.messages[phase.messages.length - 1];
 
         return (
           <div 
             key={phase.phase} 
-            className={`border-l-2 pl-4 ${isComplete ? 'border-emerald-500' : 'border-primary'}`}
+            className={`border-l-[3px] pl-4 ${isComplete ? 'border-emerald-500' : 'border-primary'}`}
             data-testid={`phase-group-${phase.phase}`}
           >
             <div 
-              className={`flex items-center gap-2 ${isComplete ? 'cursor-pointer hover:opacity-80' : ''}`}
-              onClick={() => isComplete && togglePhase(phase.phase)}
+              className="flex items-center gap-2"
               data-testid={`phase-header-${phase.phase}`}
             >
               {isComplete ? (
                 <CheckCircle size={16} className="text-emerald-500 shrink-0" />
               ) : (
-                <Circle size={16} className="text-primary animate-pulse shrink-0" />
+                <Circle size={16} className="text-primary shrink-0" />
               )}
               
-              <span className={`font-medium ${isComplete ? 'text-slate-700' : 'text-slate-900'}`}>
+              <span className={`font-semibold ${isComplete ? 'text-sm text-slate-500' : 'text-base text-slate-900'}`}>
                 {phase.displayName}
               </span>
-              
-              {isComplete && (
-                <span className="ml-auto text-slate-400">
-                  {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                </span>
-              )}
             </div>
 
             <div className="mt-1 pl-6">
-              {isCurrentPhase ? (
-                <div className="text-sm text-slate-600 animate-fadeIn" data-testid={`phase-current-message-${phase.phase}`}>
-                  {phase.messages[phase.messages.length - 1]}
-                </div>
-              ) : isComplete && !isExpanded ? (
-                <div className="text-xs text-slate-500" data-testid={`phase-summary-${phase.phase}`}>
-                  {phase.summary}
-                </div>
-              ) : isComplete && isExpanded ? (
-                <div className="space-y-1" data-testid={`phase-messages-${phase.phase}`}>
-                  {phase.messages.map((msg, i) => (
-                    <div key={i} className="text-xs text-slate-500">{msg}</div>
-                  ))}
-                </div>
-              ) : null}
+              <div 
+                className={`leading-relaxed ${isCurrentPhase ? 'text-base text-slate-700 animate-fadeIn' : 'text-sm text-slate-500'}`}
+                data-testid={`phase-message-${phase.phase}`}
+              >
+                {displayMessage}
+              </div>
             </div>
           </div>
         );
@@ -439,7 +400,6 @@ function LevelUpMatcher() {
   const [webResults, setWebResults] = useState([]);
   const [searchLogs, setSearchLogs] = useState([]);
   const [phaseProgress, setPhaseProgress] = useState<PhaseProgress[]>([]);
-  const [expandedPhases, setExpandedPhases] = useState<Set<string>>(new Set());
 
   // --- MAIN SEARCH FUNCTION ---
   // Sends profile to backend /api/match-v2 endpoint for full multi-phase AI-powered matching
@@ -466,7 +426,6 @@ function LevelUpMatcher() {
     setIsLoading(false); // Not loading, just displaying
     setLoadedSessionId(sessionId);
     setPhaseProgress([]);
-    setExpandedPhases(new Set());
 
     try {
       const response = await fetch(`/api/search-sessions/${sessionId}/progress`);
@@ -558,7 +517,6 @@ function LevelUpMatcher() {
     setIsLoading(true);
     setSearchLogs([]);
     setPhaseProgress([]);
-    setExpandedPhases(new Set());
 
     const abortController = new AbortController();
 
@@ -614,8 +572,7 @@ function LevelUpMatcher() {
                 // Search finished - mark all phases as complete, then set results and transition
                 setPhaseProgress(prev => prev.map(p => ({
                   ...p,
-                  status: 'complete' as const,
-                  summary: p.summary || generatePhaseSummary(p)
+                  status: 'complete' as const
                 })));
                 
                 // Backend sends: { phase: "complete", results: { profileAnalysis, results: { bestBets, ... }, ... } }
@@ -687,8 +644,7 @@ function LevelUpMatcher() {
                         if (idx < currentIndex && p.status === 'in-progress') {
                           return {
                             ...p,
-                            status: 'complete' as const,
-                            summary: generatePhaseSummary(p)
+                            status: 'complete' as const
                           };
                         }
                         return p;
@@ -697,8 +653,7 @@ function LevelUpMatcher() {
                       // Mark all previous phases as complete
                       const updatedPrev = prev.map(p => ({
                         ...p,
-                        status: 'complete' as const,
-                        summary: p.summary || generatePhaseSummary(p)
+                        status: 'complete' as const
                       }));
                       
                       // Add new phase
@@ -815,11 +770,16 @@ function LevelUpMatcher() {
         
         {/* Header */}
         <div className="bg-primary p-6 text-primary-foreground">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="p-2 bg-white/20 rounded-lg">
-              <Sparkles className="text-yellow-300" size={24} />
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-white/20 rounded-lg">
+                <Sparkles className="text-yellow-300" size={24} />
+              </div>
+              <h1 className="text-2xl font-bold">Level Up Matcher</h1>
             </div>
-            <h1 className="text-2xl font-bold">Level Up Matcher</h1>
+            {isLoading && (
+              <Loader2 className="text-white/90 animate-spin" size={24} data-testid="header-spinner" />
+            )}
           </div>
           <p className="text-primary-foreground/80">
             Find vetted, free, non-profit programs for youth in foster care.
@@ -921,16 +881,6 @@ function LevelUpMatcher() {
         {/* STEP 2: SEARCH SIMULATION */}
         {step === 'searching' && (
           <div className="p-8 flex flex-col items-center min-h-[400px]">
-            {/* Show spinner only when actively loading, not in debug mode */}
-            {isLoading && (
-              <div className="relative mb-8">
-                <div className="w-16 h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <BrainCircuit className="text-primary animate-pulse" size={24} />
-                </div>
-              </div>
-            )}
-            
             {/* Debug mode header */}
             {!isLoading && loadedSessionId && (
               <div className="mb-6 text-center">
@@ -963,8 +913,6 @@ function LevelUpMatcher() {
             {phaseProgress.length > 0 ? (
               <ProgressDisplay 
                 phaseProgress={phaseProgress}
-                expandedPhases={expandedPhases}
-                setExpandedPhases={setExpandedPhases}
               />
             ) : isLoading ? (
               <div className="text-sm text-slate-500 animate-pulse">
