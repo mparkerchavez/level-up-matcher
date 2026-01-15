@@ -679,12 +679,38 @@ function calculateScore(
     category = "foster-specific";
   }
 
-  // Interest match
+  // Interest match - ENHANCED SCORING
+  // Specialized programs matching youth interests should score competitively with known orgs
+  let interestBonus = 0;
+  const matchedInterests: string[] = [];
+  
   for (const interest of analysis.combined.searchInterests) {
-    if (combined.includes(interest.toLowerCase())) {
-      score += 10;
-      break;
+    const interestLower = interest.toLowerCase();
+    
+    // Title match is strongest signal - program is specifically about this interest
+    if (title.includes(interestLower)) {
+      interestBonus += 20;
+      matchedInterests.push(`${interest}(title)`);
     }
+    // URL path match is also strong - indicates dedicated program page
+    else if (url.includes(interestLower)) {
+      interestBonus += 15;
+      matchedInterests.push(`${interest}(url)`);
+    }
+    // Snippet match is weaker but still relevant
+    else if (snippet.includes(interestLower)) {
+      interestBonus += 10;
+      matchedInterests.push(`${interest}(snippet)`);
+    }
+  }
+  
+  // Cap interest bonus to prevent runaway scores, but allow meaningful stacking
+  const cappedInterestBonus = Math.min(interestBonus, 45);
+  score += cappedInterestBonus;
+  
+  // Update category if strong interest match
+  if (cappedInterestBonus >= 20) {
+    category = "interest-match";
   }
 
   // Location match
@@ -816,12 +842,22 @@ export async function coarseFilterResults(
   // Summary logging
   const categoryBreakdown: Record<string, number> = {};
   const scoreRanges = { high: 0, medium: 0, low: 0 };
+  const interestMatchCount = { strong: 0, moderate: 0, weak: 0, none: 0 };
 
   for (const c of candidates) {
     categoryBreakdown[c.dominated] = (categoryBreakdown[c.dominated] || 0) + 1;
     if (c.coarseScore >= 80) scoreRanges.high++;
     else if (c.coarseScore >= 65) scoreRanges.medium++;
     else scoreRanges.low++;
+    
+    // Track interest matching strength
+    if (c.dominated === "interest-match") {
+      if (c.coarseScore >= 85) interestMatchCount.strong++;
+      else if (c.coarseScore >= 70) interestMatchCount.moderate++;
+      else interestMatchCount.weak++;
+    } else {
+      interestMatchCount.none++;
+    }
   }
 
   const discardRate =
@@ -837,6 +873,7 @@ export async function coarseFilterResults(
     `Score distribution: High(80+): ${scoreRanges.high}, Medium(65-79): ${scoreRanges.medium}, Low(<65): ${scoreRanges.low}`,
   );
   console.log(`Category breakdown: ${JSON.stringify(categoryBreakdown)}`);
+  console.log(`Interest matches: Strong(85+): ${interestMatchCount.strong}, Moderate(70-84): ${interestMatchCount.moderate}, Weak(<70): ${interestMatchCount.weak}`);
   console.log(`============================================\n`);
 
   return {
