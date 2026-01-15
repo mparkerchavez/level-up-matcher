@@ -60,7 +60,7 @@ export async function findMatches(
     const profileAnalysis = await analyzeProfile(input, sessionId);
     await profileTimer.complete({ interestsCount: profileAnalysis.combined?.searchInterests?.length || 0 });
 
-    emitter.emit("profile-analysis", {
+    await emitter.emit("profile-analysis", {
       interests: profileAnalysis.combined?.searchInterests || [],
       formatPreference: profileAnalysis.combined?.formatPreference || "any",
       completeness: profileAnalysis.profileCompleteness || "basic",
@@ -78,7 +78,7 @@ export async function findMatches(
     });
 
     const allQueries = [...queries.templateQueries, ...queries.aiGeneratedQueries];
-    emitter.emit("query-generation", {
+    await emitter.emit("query-generation", {
       queryCount: allQueries.length,
       sampleQueries: allQueries.slice(0, 3),
     });
@@ -105,7 +105,7 @@ export async function findMatches(
       totalDurationMs,
     });
 
-    emitter.emit("final-ranking", {
+    await emitter.emit("final-ranking", {
       bestBets: searchResult.results.counts.bestBets,
       goodOptions: searchResult.results.counts.goodOptions,
       worthExploring: searchResult.results.counts.worthExploring,

@@ -1,7 +1,8 @@
 import type { Response } from "express";
+import { generateProgressMessage } from "./progressMessageGenerator";
 
 export interface ProgressEmitter {
-  emit: (phase: string, data: object) => void;
+  emit: (phase: string, data: object) => Promise<void>;
   complete: (results: object) => void;
   error: (message: string) => void;
 }
@@ -20,8 +21,12 @@ export function createProgressEmitter(res: Response): ProgressEmitter {
   };
 
   return {
-    emit: (phase: string, data: object) => {
-      const event = { phase, data, timestamp: Date.now() };
+    emit: async (phase: string, data: object) => {
+      const message = await generateProgressMessage({ 
+        phase, 
+        data: data as Record<string, any> 
+      });
+      const event = { phase, data, message, timestamp: Date.now() };
       safeWrite(`data: ${JSON.stringify(event)}\n\n`);
     },
     complete: (results: object) => {
@@ -47,7 +52,7 @@ export function createProgressEmitter(res: Response): ProgressEmitter {
 
 export function createNoOpEmitter(): ProgressEmitter {
   return {
-    emit: () => {},
+    emit: async () => {},
     complete: () => {},
     error: () => {},
   };

@@ -134,7 +134,7 @@ export async function orchestrateSearch(
 
     totalRawResults += searchResults.results.length;
 
-    progressEmitter.emit("google-search", {
+    await progressEmitter.emit("google-search", {
       totalResults: searchResults.results.length,
       iteration: iterationCount,
     });
@@ -171,7 +171,7 @@ export async function orchestrateSearch(
     totalFilteredCandidates += lastCoarseFilterResult.candidateCount;
     totalDiscarded += lastCoarseFilterResult.discarded.length;
 
-    progressEmitter.emit("coarse-filter", {
+    await progressEmitter.emit("coarse-filter", {
       kept: lastCoarseFilterResult.candidateCount,
       discarded: lastCoarseFilterResult.discarded.length,
       iteration: iterationCount,
@@ -217,7 +217,7 @@ export async function orchestrateSearch(
     if (topCandidates.length === 0) {
       console.log("No new candidates, checking if we should retry");
     } else {
-      progressEmitter.emit("firecrawl", {
+      await progressEmitter.emit("firecrawl", {
         pagesScraped: topCandidates.length,
         iteration: iterationCount,
       });
@@ -242,7 +242,7 @@ export async function orchestrateSearch(
       allPrograms.push(...newPrograms);
       console.log(`Programs extracted this iteration: ${newPrograms.length}`);
 
-      progressEmitter.emit("deep-inspection", {
+      await progressEmitter.emit("deep-inspection", {
         programsEvaluated: newPrograms.length,
         programNames: newPrograms.slice(0, 5).map(p => p.programName),
         iteration: iterationCount,
@@ -254,7 +254,7 @@ export async function orchestrateSearch(
 
     console.log(`Quality decision: ${decision} (bestBets: ${assessment.bestBetsCount}, goodOptions: ${assessment.goodOptionsCount})`);
 
-    progressEmitter.emit("quality-gate", {
+    await progressEmitter.emit("quality-gate", {
       passed: decision === "proceed",
       retryReason: decision === "iterate" ? "Looking for more high-quality matches" : null,
       bestBetsCount: assessment.bestBetsCount,
