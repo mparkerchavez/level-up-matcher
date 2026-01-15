@@ -5,14 +5,17 @@ export interface ProgressEmitter {
   emit: (phase: string, data: object) => Promise<void>;
   complete: (results: object) => void;
   error: (message: string) => void;
+  setUserInterests: (interests: string[]) => void;
+  getUserInterests: () => string[];
 }
 
 export function createProgressEmitter(res: Response): ProgressEmitter {
+  let userInterests: string[] = [];
+
   const safeWrite = (data: string): boolean => {
     try {
       if (!res.writableEnded && !res.destroyed) {
         res.write(data);
-        // Flush immediately to prevent buffering in proxies/iframes
         if (typeof (res as any).flush === 'function') {
           (res as any).flush();
         }
@@ -26,13 +29,21 @@ export function createProgressEmitter(res: Response): ProgressEmitter {
 
   return {
     emit: async (phase: string, data: object) => {
+      const dataWithInterests = {
+        ...(data as Record<string, any>),
+        userInterests: userInterests,
+      };
       const message = await generateProgressMessage({ 
         phase, 
-        data: data as Record<string, any> 
+        data: dataWithInterests 
       });
       const event = { phase, data, message, timestamp: Date.now() };
       safeWrite(`data: ${JSON.stringify(event)}\n\n`);
     },
+    setUserInterests: (interests: string[]) => {
+      userInterests = interests;
+    },
+    getUserInterests: () => userInterests,
     complete: (results: object) => {
       if (safeWrite(`data: ${JSON.stringify({ phase: "complete", results, timestamp: Date.now() })}\n\n`)) {
         try {
@@ -55,9 +66,14 @@ export function createProgressEmitter(res: Response): ProgressEmitter {
 }
 
 export function createNoOpEmitter(): ProgressEmitter {
+  let userInterests: string[] = [];
   return {
     emit: async () => {},
     complete: () => {},
     error: () => {},
+    setUserInterests: (interests: string[]) => {
+      userInterests = interests;
+    },
+    getUserInterests: () => userInterests,
   };
 }

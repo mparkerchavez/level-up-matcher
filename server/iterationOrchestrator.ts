@@ -229,7 +229,8 @@ export async function orchestrateSearch(
         analysis,
         location,
         sessionId,
-        iterationCount
+        iterationCount,
+        progressEmitter
       );
       if (inspectTimer) {
         await inspectTimer.complete({

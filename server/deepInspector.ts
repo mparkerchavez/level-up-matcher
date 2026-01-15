@@ -7,6 +7,7 @@ import type {
   LocationContext,
 } from "./types";
 import { fetchPages, truncateContent } from "./firecrawlClient";
+import type { ProgressEmitter } from "./progressEmitter";
 
 const DEEP_INSPECTION_PROMPT = `You are extracting detailed program information from a web page to help foster youth find mentorship programs.
 
@@ -262,6 +263,7 @@ export async function deepInspectCandidates(
   location: LocationContext,
   sessionId?: string,
   iteration?: number,
+  emitter?: ProgressEmitter,
 ): Promise<Program[]> {
   const urls = candidates.map((c) => c.url);
   console.log(`Deep inspecting ${urls.length} candidates...`);
@@ -269,6 +271,7 @@ export async function deepInspectCandidates(
   const fetchedPages = await fetchPages(urls, 3, 500);
 
   const programs: Program[] = [];
+  const totalPrograms = candidates.length;
 
   for (let i = 0; i < candidates.length; i++) {
     const candidate = candidates[i];
@@ -277,6 +280,15 @@ export async function deepInspectCandidates(
     if (fetchedPage.status !== "success" || !fetchedPage.content) {
       console.log(`Skipping ${candidate.url} - fetch ${fetchedPage.status}`);
       continue;
+    }
+
+    if (emitter) {
+      const programName = candidate.title?.split(' - ')[0]?.split(' | ')[0] || 'this program';
+      await emitter.emit("deep-inspection-item", {
+        programName: programName,
+        currentIndex: i + 1,
+        totalPrograms: totalPrograms,
+      });
     }
 
     try {

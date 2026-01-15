@@ -60,8 +60,11 @@ export async function findMatches(
     const profileAnalysis = await analyzeProfile(input, sessionId);
     await profileTimer.complete({ interestsCount: profileAnalysis.combined?.searchInterests?.length || 0 });
 
+    const extractedInterests = profileAnalysis.combined?.searchInterests || [];
+    emitter.setUserInterests(extractedInterests);
+
     await emitter.emit("profile-analysis", {
-      interests: profileAnalysis.combined?.searchInterests || [],
+      interests: extractedInterests,
       formatPreference: profileAnalysis.combined?.formatPreference || "any",
       completeness: profileAnalysis.profileCompleteness || "basic",
     });

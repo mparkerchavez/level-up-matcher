@@ -27,6 +27,7 @@ export async function generateProgressMessage(phaseData: PhaseData): Promise<str
     return getFallbackMessage(phase, data);
   }
   
+  const interests = data.userInterests?.slice(0, 2).join(' and ') || 'activities';
   let contextSnippet = "";
   
   switch (phase) {
@@ -38,53 +39,70 @@ Format preference: ${data.formatPreference || "flexible"}`;
       
     case "query-generation":
       contextSnippet = `Phase: Creating search queries
+Youth's interests: ${interests}
 Number of searches: ${data.queryCount || "several"}
 Sample query: "${data.sampleQueries?.[0] || "youth programs"}"`;
       break;
       
     case "google-search":
       contextSnippet = `Phase: Searching the web
+Youth's interests: ${interests}
 Total results found: ${data.totalResults || "many"}`;
       break;
       
     case "coarse-filter":
       contextSnippet = `Phase: Initial filtering
+Youth's interests: ${interests}
 Kept: ${data.kept || "some"} promising results
 Filtered out: ${data.discarded || "some"} that didn't fit`;
       break;
       
     case "firecrawl":
       contextSnippet = `Phase: Reading program websites
+Youth's interests: ${interests}
 Pages being checked: ${data.pagesScraped || "several"}
 Programs spotted: ${data.samplePrograms?.slice(0, 2).join(", ") || "a few interesting ones"}`;
       break;
       
     case "deep-inspection":
       contextSnippet = `Phase: Evaluating programs in detail
+Youth's interests: ${interests}
 Programs being evaluated: ${data.programNames?.slice(0, 2).join(", ") || "several options"}
 Total count: ${data.programsEvaluated || "a handful"}`;
+      break;
+      
+    case "deep-inspection-item":
+      contextSnippet = `Phase: Looking at one specific program
+Youth's interests: ${interests}
+Program name: ${data.programName || "this program"}
+Progress: Checking program ${data.currentIndex || "?"} of ${data.totalPrograms || "?"}`;
       break;
       
     case "quality-gate":
       if (data.passed) {
         contextSnippet = `Phase: Quality check
+Youth's interests: ${interests}
 Status: Found enough good matches, wrapping up!`;
       } else {
         contextSnippet = `Phase: Quality check
-Status: Need more options, trying a different approach...
+Youth's interests: ${interests}
+Status: Need more options for this ${interests} fan, trying a different approach...
 Reason: ${data.retryReason || "looking for better matches"}`;
       }
       break;
       
     case "final-ranking":
       contextSnippet = `Phase: Organizing final results
+Youth's interests: ${interests}
 Best Bets: ${data.bestBets || 0}
 Good Options: ${data.goodOptions || 0}
 Worth Exploring: ${data.worthExploring || 0}`;
       break;
       
     default:
-      contextSnippet = `Phase: ${phase}\nData: ${JSON.stringify(data).slice(0, 100)}`;
+      contextSnippet = `Phase: ${phase}
+Youth's interests: ${interests}
+Data: ${JSON.stringify(data).slice(0, 100)}`;
   }
 
   try {
@@ -123,15 +141,19 @@ Worth Exploring: ${data.worthExploring || 0}`;
 }
 
 function getFallbackMessage(phase: string, data: Record<string, any>): string {
+  const interests = data.userInterests?.[0] || null;
+  const interestText = interests ? `${interests} ` : '';
+  
   const fallbacks: Record<string, string> = {
     "profile-analysis": `Getting to know this youth... ${data.interests?.[0] ? `looks like they're into ${data.interests[0]}!` : "let's see what we can find!"}`,
-    "query-generation": "Cooking up some clever searches...",
-    "google-search": `Searching far and wide... found ${data.totalResults || "lots of"} possibilities!`,
-    "coarse-filter": "Sorting through results to find the good stuff...",
-    "firecrawl": "Peeking at program websites...",
+    "query-generation": interests ? `Cooking up some clever ${interestText}searches...` : "Cooking up some clever searches...",
+    "google-search": interests ? `Searching for ${interestText}programs... found ${data.totalResults || "lots of"} possibilities!` : `Searching far and wide... found ${data.totalResults || "lots of"} possibilities!`,
+    "coarse-filter": interests ? `Sorting through these ${interestText}programs...` : "Sorting through results to find the good stuff...",
+    "firecrawl": interests ? `Peeking at ${interestText}program websites...` : "Peeking at program websites...",
     "deep-inspection": `Taking a closer look at ${data.programNames?.[0] || "some programs"}...`,
-    "quality-gate": data.passed ? "Got some good options! Almost done..." : "Hmm, let me try a different angle...",
-    "final-ranking": "Organizing the results by how well they match...",
+    "deep-inspection-item": `Checking out ${data.programName || "this program"}...`,
+    "quality-gate": data.passed ? "Got some good options! Almost done..." : (interests ? `Hmm, let me try a different angle for our ${interestText}fan...` : "Hmm, let me try a different angle..."),
+    "final-ranking": interests ? `Organizing the best ${interestText}matches...` : "Organizing the results by how well they match...",
   };
   
   return fallbacks[phase] || "Working on it...";
