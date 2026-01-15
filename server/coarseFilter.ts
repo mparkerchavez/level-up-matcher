@@ -193,6 +193,110 @@ const KNOWN_GOOD_ORGS: string[] = [
   "big brothers big sisters",
 ];
 
+/**
+ * Interest keywords that indicate youth wants ACTIVITIES (sports, arts, classes, etc.)
+ * When these are present, we should deprioritize non-activity programs
+ */
+const ACTIVITY_INTERESTS: string[] = [
+  "sports",
+  "gymnastics",
+  "football",
+  "basketball",
+  "soccer",
+  "baseball",
+  "track",
+  "volleyball",
+  "swimming",
+  "dance",
+  "art",
+  "music",
+  "singing",
+  "guitar",
+  "piano",
+  "theater",
+  "drama",
+  "cooking",
+  "culinary",
+  "fashion",
+  "photography",
+  "coding",
+  "robotics",
+  "gaming",
+  "film",
+  "writing",
+  "drawing",
+  "painting",
+];
+
+/**
+ * Keywords in title/snippet that indicate NON-ACTIVITY programs
+ * These serve foster youth but aren't the activities youth are looking for
+ */
+const NON_ACTIVITY_PROGRAM_SIGNALS: string[] = [
+  // Legal services
+  "legal services",
+  "legal aid",
+  "legal advocacy",
+  "attorney",
+  "lawyer",
+  "court",
+  "rights advocacy",
+  "policy advocacy",
+  
+  // Housing
+  "housing",
+  "transitional living",
+  "apartment",
+  "independent living program",
+  "ilp",
+  "aging out",
+  "aged out",
+  "furniture",
+  "furnish",
+  
+  // Pure advocacy (not direct services)
+  "advocacy organization",
+  "policy change",
+  "legislative",
+  "systemic change",
+  
+  // Adult-focused
+  "resource family",
+  "foster parent",
+  "caregiver support",
+];
+
+/**
+ * Determines if a youth's profile is primarily activity-focused
+ * (looking for sports, arts, classes) vs. support-focused (housing, legal, general mentorship)
+ */
+function isActivityFocusedProfile(searchInterests: string[]): boolean {
+  const activityCount = searchInterests.filter(interest =>
+    ACTIVITY_INTERESTS.some(activity => 
+      interest.toLowerCase().includes(activity)
+    )
+  ).length;
+  
+  // If more than half of interests are activity-related, it's activity-focused
+  return activityCount >= Math.ceil(searchInterests.length / 2);
+}
+
+/**
+ * Detects if a search result appears to be a non-activity program
+ * (legal services, housing, pure advocacy)
+ */
+function isNonActivityProgram(title: string, snippet: string, url: string): { isNonActivity: boolean; reason: string | null } {
+  const combined = `${title} ${snippet}`.toLowerCase();
+  
+  for (const signal of NON_ACTIVITY_PROGRAM_SIGNALS) {
+    if (combined.includes(signal)) {
+      return { isNonActivity: true, reason: signal };
+    }
+  }
+  
+  return { isNonActivity: false, reason: null };
+}
+
 // ============================================
 // DOMAIN DEDUPLICATION HELPERS
 // ============================================
@@ -748,6 +852,16 @@ function calculateScore(
     score += 10;
   }
 
+  // Category mismatch penalty
+  // If youth wants activities but this is a legal/housing/advocacy program, deprioritize
+  const isActivityProfile = isActivityFocusedProfile(analysis.combined.searchInterests);
+  const nonActivityCheck = isNonActivityProgram(title, snippet, url);
+  
+  if (isActivityProfile && nonActivityCheck.isNonActivity) {
+    score -= 25;
+    category = "category-mismatch";
+  }
+
   // Cap score
   score = Math.min(100, Math.max(50, score));
 
@@ -843,6 +957,7 @@ export async function coarseFilterResults(
   const categoryBreakdown: Record<string, number> = {};
   const scoreRanges = { high: 0, medium: 0, low: 0 };
   const interestMatchCount = { strong: 0, moderate: 0, weak: 0, none: 0 };
+  let categoryMismatchCount = 0;
 
   for (const c of candidates) {
     categoryBreakdown[c.dominated] = (categoryBreakdown[c.dominated] || 0) + 1;
@@ -855,6 +970,8 @@ export async function coarseFilterResults(
       if (c.coarseScore >= 85) interestMatchCount.strong++;
       else if (c.coarseScore >= 70) interestMatchCount.moderate++;
       else interestMatchCount.weak++;
+    } else if (c.dominated === "category-mismatch") {
+      categoryMismatchCount++;
     } else {
       interestMatchCount.none++;
     }
@@ -874,6 +991,9 @@ export async function coarseFilterResults(
   );
   console.log(`Category breakdown: ${JSON.stringify(categoryBreakdown)}`);
   console.log(`Interest matches: Strong(85+): ${interestMatchCount.strong}, Moderate(70-84): ${interestMatchCount.moderate}, Weak(<70): ${interestMatchCount.weak}`);
+  if (categoryMismatchCount > 0) {
+    console.log(`Category mismatches (legal/housing for activity-focused youth): ${categoryMismatchCount} programs deprioritized`);
+  }
   console.log(`============================================\n`);
 
   return {
