@@ -75,7 +75,15 @@ Storage functions are in `server/searchStorage.ts` and are called during the sea
   - Bio analysis (extracting interests/personality traits)
   - Search query generation (5 tailored queries per match request)
   - Result vetting (filtering for Free, Non-profit, Local programs)
+  - Progress message generation (playful SSE updates during search)
 - Requires `GEMINI_API_KEY` environment variable.
+
+### Progress Message Generator (server/progressMessageGenerator.ts)
+- Generates playful, character-filled messages for SSE progress updates
+- Personality: warm, encouraging, quirky but never snarky
+- Called automatically by `progressEmitter.ts` for each phase
+- Includes fallback messages if Gemini fails or is slow
+- SSE events now include a `message` field with the playful text
 
 ### Search Services
 - **Google Custom Search API**: Used to search for youth programs based on Gemini-generated queries.
