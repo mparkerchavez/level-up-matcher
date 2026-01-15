@@ -573,7 +573,13 @@ function LevelUpMatcher() {
               const event = JSON.parse(jsonStr);
 
               if (event.phase === 'complete') {
-                // Search finished - set results and transition
+                // Search finished - mark all phases as complete, then set results and transition
+                setPhaseProgress(prev => prev.map(p => ({
+                  ...p,
+                  status: 'complete' as const,
+                  summary: p.summary || generatePhaseSummary(p)
+                })));
+                
                 // Backend sends: { phase: "complete", results: { profileAnalysis, results: { bestBets, ... }, ... } }
                 const data = event.results || {};
                 const profileAnalysis = data.profileAnalysis || {};
