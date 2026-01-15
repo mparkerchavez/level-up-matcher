@@ -20,6 +20,8 @@ interface PhaseProgress {
   displayName: string;
   status: 'in-progress' | 'complete';
   messages: string[];
+  currentCount?: number;
+  totalCount?: number;
 }
 
 const phaseDisplayNames: Record<string, string> = {
@@ -68,6 +70,11 @@ function ProgressDisplay({
               
               <span className={`font-semibold ${isComplete ? 'text-sm text-slate-500' : 'text-base text-slate-900'}`}>
                 {phase.displayName}
+                {phase.currentCount !== undefined && phase.totalCount !== undefined && (
+                  <span className="ml-1 font-normal text-muted-foreground">
+                    ({phase.currentCount}/{phase.totalCount})
+                  </span>
+                )}
               </span>
             </div>
 
@@ -626,6 +633,10 @@ function LevelUpMatcher() {
                   // Determine the parent phase (deep-inspection-item groups under deep-inspection)
                   const parentPhase = phaseName === 'deep-inspection-item' ? 'deep-inspection' : phaseName;
                   
+                  // Extract count data for deep-inspection-item events
+                  const currentCount = phaseName === 'deep-inspection-item' ? event.data?.currentIndex : undefined;
+                  const totalCount = phaseName === 'deep-inspection-item' ? event.data?.totalPrograms : undefined;
+                  
                   setPhaseProgress(prev => {
                     const existing = prev.find(p => p.phase === parentPhase);
                     
@@ -636,7 +647,9 @@ function LevelUpMatcher() {
                           return {
                             ...p,
                             messages: [...p.messages, message],
-                            status: 'in-progress' as const
+                            status: 'in-progress' as const,
+                            ...(currentCount !== undefined && { currentCount }),
+                            ...(totalCount !== undefined && { totalCount })
                           };
                         }
                         // Mark previous phases as complete
