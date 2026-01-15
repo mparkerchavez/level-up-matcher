@@ -1,0 +1,264 @@
+## Task: Add Domain-Level Deduplication to Candidate Selection
+
+## Context
+Currently, the same organization can consume multiple inspection slots. For example, in a recent gymnastics search, YMCA URLs took 4 of 10 inspection slots (FYI page, Sports page, Gymnastics page, Locations page), while interest-specific programs like "Brown Girls Do Gymnastics" never got inspected.
+
+Domain deduplication will group candidates by organization domain and pick the single most relevant URL per org, freeing up slots for diverse results.
+
+## Plan
+1. Create a helper function to extract the "organization domain" from a URL
+2. Create a function to score URL path quality (prefer /programs over /)
+3. Create the main deduplication function that groups by domain and picks the best URL per domain
+4. Integrate deduplication into `getTopCandidates()` before slicing to maxCount
+5. Add logging to track deduplication impact
+
+## Instructions
+
+### Step 1: Add domain extraction helper (in coarseFilter.ts, after the blocklist constants around line 195)
+
+```typescript
+// ============================================
+// DOMAIN DEDUPLICATION HELPERS
+// ============================================
+
+/**
+ * Extracts the organization domain from a URL for grouping purposes.
+ * Strips www. and handles subdomains intelligently.
+ * Examples:
+ *   https://www.ymcala.org/programs/fyi → ymcala.org
+ *   https://www.bgcmla.org/challengers → bgcmla.org
+ *   https://youth.ymca.org/programs → ymca.org
+ */
+function extractOrgDomain(url: string): string {
+  try {
+    const parsed = new URL(url);
+    let hostname = parsed.hostname.toLowerCase();
+    
+    // Remove www. prefix
+    if (hostname.startsWith("www.")) {
+      hostname = hostname.substring(4);
+    }
+    
+    // For subdomains, extract the main org domain (last two parts)
+    // e.g., youth.ymca.org → ymca.org
+    const parts = hostname.split(".");
+    if (parts.length > 2) {
+      // Keep last two parts (domain + TLD)
+      hostname = parts.slice(-2).join(".");
+    }
+    
+    return hostname;
+  } catch {
+    // If URL parsing fails, return the original URL as-is
+    return url.toLowerCase();
+  }
+}
+```
+
+### Step 2: Add URL path quality scoring (right after extractOrgDomain)
+
+```typescript
+/**
+ * Scores a URL path to determine which page is most relevant for a given domain.
+ * Higher score = better choice for inspection.
+ */
+function scoreUrlPath(
+  url: string,
+  profileInterests: string[]
+): number {
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.toLowerCase();
+    let score = 0;
+    
+    // Prefer program-specific paths over homepages
+    const goodPathPatterns = [
+      "/programs",
+      "/youth",
+      "/services",
+      "/teens",
+      "/kids",
+      "/children",
+      "/foster",
+      "/mentorship",
+      "/classes",
+      "/activities",
+    ];
+    
+    for (const pattern of goodPathPatterns) {
+      if (path.includes(pattern)) {
+        score += 20;
+        break; // Only count once
+      }
+    }
+    
+    // Bonus for paths containing profile interests
+    for (const interest of profileInterests) {
+      if (path.includes(interest.toLowerCase())) {
+        score += 30; // Strong signal - path matches youth's interest
+        break;
+      }
+    }
+    
+    // Penalize generic pages
+    const genericPatterns = ["/locations", "/about", "/contact", "/get-involved"];
+    for (const pattern of genericPatterns) {
+      if (path.includes(pattern)) {
+        score -= 15;
+        break;
+      }
+    }
+    
+    // Slight preference for moderate path depth
+    // Root "/" is too generic, but very deep paths are often location-specific
+    const pathDepth = path.split("/").filter(Boolean).length;
+    if (pathDepth === 0) {
+      score -= 10; // Root path - likely homepage
+    } else if (pathDepth === 1 || pathDepth === 2) {
+      score += 10; // Good depth - likely a main section
+    } else if (pathDepth > 3) {
+      score -= 5; // Very deep - might be too specific/location page
+    }
+    
+    return score;
+  } catch {
+    return 0;
+  }
+}
+```
+
+### Step 3: Add the main deduplication function (right after scoreUrlPath)
+
+```typescript
+/**
+ * Deduplicates candidates by domain, keeping only the best URL per organization.
+ * "Best" is determined by URL path quality and coarse score.
+ */
+function deduplicateByDomain(
+  candidates: CoarseFilteredCandidate[],
+  profileInterests: string[]
+): CoarseFilteredCandidate[] {
+  // Group candidates by organization domain
+  const domainGroups = new Map<string, CoarseFilteredCandidate[]>();
+  
+  for (const candidate of candidates) {
+    const domain = extractOrgDomain(candidate.url);
+    const existing = domainGroups.get(domain) || [];
+    existing.push(candidate);
+    domainGroups.set(domain, existing);
+  }
+  
+  // For each domain, pick the best candidate
+  const deduplicated: CoarseFilteredCandidate[] = [];
+  const duplicatesRemoved: Array<{ domain: string; kept: string; removed: string[] }> = [];
+  
+  for (const [domain, group] of domainGroups) {
+    if (group.length === 1) {
+      // No duplicates for this domain
+      deduplicated.push(group[0]);
+    } else {
+      // Score each candidate and pick the best
+      const scored = group.map((candidate) => ({
+        candidate,
+        pathScore: scoreUrlPath(candidate.url, profileInterests),
+        totalScore: scoreUrlPath(candidate.url, profileInterests) + candidate.coarseScore,
+      }));
+      
+      // Sort by total score descending
+      scored.sort((a, b) => b.totalScore - a.totalScore);
+      
+      // Keep the best one
+      const best = scored[0].candidate;
+      deduplicated.push(best);
+      
+      // Track what was removed (for logging)
+      const removed = scored.slice(1).map((s) => s.candidate.url);
+      if (removed.length > 0) {
+        duplicatesRemoved.push({
+          domain,
+          kept: best.url,
+          removed,
+        });
+      }
+    }
+  }
+  
+  // Log deduplication results
+  if (duplicatesRemoved.length > 0) {
+    console.log(`\n--- Domain Deduplication ---`);
+    console.log(`Deduplicated ${duplicatesRemoved.reduce((sum, d) => sum + d.removed.length, 0)} URLs from ${duplicatesRemoved.length} domains:`);
+    for (const dup of duplicatesRemoved) {
+      console.log(`  ${dup.domain}: kept "${dup.kept.substring(0, 60)}...", removed ${dup.removed.length} others`);
+    }
+  }
+  
+  return deduplicated;
+}
+```
+
+### Step 4: Update getTopCandidates to use deduplication (modify existing function around line 733)
+
+Replace the existing `getTopCandidates` function with:
+
+```typescript
+export function getTopCandidates(
+  candidates: CoarseFilteredCandidate[],
+  profileInterests: string[] = [],
+  maxCount: number = 15,
+): CoarseFilteredCandidate[] {
+  // Step 1: Deduplicate by domain first
+  const deduplicated = deduplicateByDomain(candidates, profileInterests);
+  
+  console.log(`Deduplication: ${candidates.length} candidates → ${deduplicated.length} unique domains`);
+  
+  // Step 2: Prioritize and sort
+  const prioritized = prioritizeCandidates(deduplicated);
+  
+  // Step 3: Take top N
+  return prioritized.slice(0, maxCount);
+}
+```
+
+### Step 5: Update the call site to pass profileInterests
+
+Find where `getTopCandidates` is called (likely in matchService.ts or iterationOrchestrator.ts) and update it to pass the profile interests. The call should look something like:
+
+```typescript
+// Before:
+const topCandidates = getTopCandidates(filterResult.candidates, 15);
+
+// After:
+const topCandidates = getTopCandidates(
+  filterResult.candidates,
+  analysis.combined.searchInterests,
+  15
+);
+```
+
+Search for "getTopCandidates" in the codebase to find all call sites and update them.
+
+## Testing
+
+1. Run a search using Test Case 2 (Fashion/Cooking teen in Valley Village):
+   - Age: 16
+   - ZIP: 91607
+   - Ethnicity: Hispanic/Latino
+   - Gender: Male
+   - Bio: "Youth is interested in fashion, dining, and cooking. Looking for connection, life skills, academic support, career exploration, art/music, and sports. Prefers hybrid format (in-person and virtual)."
+
+2. Check the console logs for:
+   - "Domain Deduplication" section showing which duplicates were removed
+   - "Deduplication: X candidates → Y unique domains" showing the reduction
+
+3. Verify in the results:
+   - No more than 1 result from ymcala.org
+   - No more than 1 result from labgc.org or bgcmla.org (Boys & Girls Club domains)
+   - More diverse organizations in the final results
+
+4. Run Test Case 6 (Gymnastics girl) to verify:
+   - YMCA doesn't consume multiple slots
+   - Different organizations appear in results
+
+5. Export the session JSON and check:
+   - `filteredCandidates` should show deduplicated list
+   - Compare count before/after deduplication in logs
