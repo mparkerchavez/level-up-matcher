@@ -1,0 +1,234 @@
+## Task: Thread interests through all progress messages + add deep inspection sub-progress
+
+## Context
+Currently, the playful progress messages don't always reference the youth's interests after profile analysis. We want to thread the extracted interests through ALL subsequent phases so messages feel more personalized (e.g., "Sorting through these music programs..." instead of just "Sorting through results..."). 
+
+Additionally, deep inspection has a 2+ minute gap with no updates. We want to emit sub-progress events as each program is inspected, using the known interests to generate quick, contextual messages.
+
+## Plan
+1. Store extracted interests after profile-analysis phase
+2. Pass interests to progressMessageGenerator for all subsequent phases
+3. Update the generator to weave interests into messages
+4. Emit sub-progress events during deep inspection for each program
+5. Generate quick contextual messages for each program being inspected
+
+## Instructions
+
+### Step 1: Pass interests through the SSE emission flow
+
+In the SSE endpoint (server/routes.ts), after the profile-analysis phase completes, store the interests:
+
+```typescript
+let extractedInterests: string[] = [];
+
+// After profile-analysis emits:
+if (phaseName === 'profile-analysis') {
+  extractedInterests = phaseData.interests || [];
+}
+```
+
+Then for all subsequent emitter.emit() calls, include the interests:
+
+```typescript
+const playfulMessage = await generateProgressMessage({ 
+  phase: phaseName, 
+  data: { 
+    ...phaseData, 
+    userInterests: extractedInterests  // Add this
+  } 
+});
+```
+
+### Step 2: Update progressMessageGenerator.ts to use interests
+
+Modify the generator to incorporate userInterests into messages. Update the contextSnippet building for each phase:
+
+```typescript
+interface PhaseData {
+  phase: string;
+  data: Record<string, any>;
+}
+
+export async function generateProgressMessage(phaseData: PhaseData): Promise<string> {
+  const { phase, data } = phaseData;
+  const interests = data.userInterests?.slice(0, 2).join(' and ') || 'activities';
+  
+  let contextSnippet = "";
+  
+  switch (phase) {
+    case "profile-analysis":
+      // Keep as-is, interests come FROM this phase
+      contextSnippet = `Phase: Analyzing youth profile
+Interests found: ${data.interests?.slice(0, 3).join(", ") || "general"}
+Format preference: ${data.formatPreference || "flexible"}`;
+      break;
+      
+    case "query-generation":
+      contextSnippet = `Phase: Creating search queries
+Youth's interests: ${interests}
+Number of searches: ${data.queryCount || "several"}
+Sample query: "${data.sampleQueries?.[0] || "youth programs"}"`;
+      break;
+      
+    case "google-search":
+      contextSnippet = `Phase: Searching the web
+Youth's interests: ${interests}
+Total results found: ${data.totalResults || "many"}`;
+      break;
+      
+    case "coarse-filter":
+      contextSnippet = `Phase: Initial filtering
+Youth's interests: ${interests}
+Kept: ${data.kept || "some"} promising results
+Filtered out: ${data.discarded || "some"} that didn't fit`;
+      break;
+      
+    case "firecrawl":
+      contextSnippet = `Phase: Reading program websites
+Youth's interests: ${interests}
+Pages being checked: ${data.pagesScraped || "several"}
+Programs spotted: ${data.samplePrograms?.slice(0, 2).join(", ") || "a few interesting ones"}`;
+      break;
+      
+    case "deep-inspection":
+      contextSnippet = `Phase: Evaluating programs in detail
+Youth's interests: ${interests}
+Programs being evaluated: ${data.programNames?.slice(0, 2).join(", ") || "several options"}
+Total count: ${data.programsEvaluated || "a handful"}`;
+      break;
+      
+    case "deep-inspection-item":
+      // NEW: Sub-progress for individual program inspection
+      contextSnippet = `Phase: Looking at one specific program
+Youth's interests: ${interests}
+Program name: ${data.programName || "this program"}
+Progress: Checking program ${data.currentIndex || "?"} of ${data.totalPrograms || "?"}`;
+      break;
+      
+    case "quality-gate":
+      if (data.passed) {
+        contextSnippet = `Phase: Quality check
+Youth's interests: ${interests}
+Status: Found enough good matches, wrapping up!`;
+      } else {
+        contextSnippet = `Phase: Quality check
+Youth's interests: ${interests}
+Status: Need more options for this ${interests} fan, trying a different approach...`;
+      }
+      break;
+      
+    case "final-ranking":
+      contextSnippet = `Phase: Organizing final results
+Youth's interests: ${interests}
+Best Bets: ${data.bestBets || 0}
+Good Options: ${data.goodOptions || 0}
+Worth Exploring: ${data.worthExploring || 0}`;
+      break;
+      
+    default:
+      contextSnippet = `Phase: ${phase}
+Youth's interests: ${interests}
+Data: ${JSON.stringify(data).slice(0, 100)}`;
+  }
+  
+  // Rest of function stays the same...
+}
+```
+
+Also add a fallback for the new phase type:
+
+```typescript
+function getFallbackMessage(phase: string, data: Record<string, any>): string {
+  const interests = data.userInterests?.[0] || 'activities';
+  
+  const fallbacks: Record<string, string> = {
+    // ... existing fallbacks, update them to use interests ...
+    "deep-inspection-item": `Checking out ${data.programName || "this program"}...`,
+    // ...
+  };
+  
+  return fallbacks[phase] || "Working on it...";
+}
+```
+
+### Step 3: Emit sub-progress during deep inspection
+
+Find where deep inspection happens (likely in deepInspector.ts or called from matchService.ts). This is where programs are evaluated one by one.
+
+Add an emitter call for each program BEFORE it's inspected:
+
+```typescript
+// Pseudocode - adapt to actual code structure
+async function inspectPrograms(candidates: Candidate[], emitter?: ProgressEmitter, userInterests?: string[]) {
+  const results = [];
+  
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    
+    // Emit sub-progress BEFORE inspecting this program
+    if (emitter) {
+      const message = await generateProgressMessage({
+        phase: 'deep-inspection-item',
+        data: {
+          programName: candidate.programName || candidate.title || 'this program',
+          currentIndex: i + 1,
+          totalPrograms: candidates.length,
+          userInterests: userInterests
+        }
+      });
+      
+      emitter.emit('deep-inspection-item', {
+        programName: candidate.programName || candidate.title,
+        currentIndex: i + 1,
+        totalPrograms: candidates.length,
+        message: message
+      });
+    }
+    
+    // Then do the actual inspection
+    const result = await inspectSingleProgram(candidate);
+    results.push(result);
+  }
+  
+  return results;
+}
+```
+
+The key is:
+1. Pass the emitter and userInterests into the deep inspection function
+2. Before each program inspection, emit a "deep-inspection-item" event
+3. The message generator creates a quick, interest-aware message
+
+### Step 4: Update the emitter passing
+
+Make sure the emitter AND userInterests are passed through the call chain from the SSE endpoint down to deep inspection. This may require updating function signatures in:
+- matchService.ts (main orchestration)
+- deepInspector.ts (program evaluation)
+
+## Testing
+
+1. Run a test search:
+   - Age: 16
+   - ZIP: 90033
+   - Bio: "Youth loves music and guitar"
+
+2. Watch for:
+   - All messages should reference "music" or "guitar" when relevant
+   - During deep inspection, you should see individual program names appearing
+   - Messages like "Checking out Harmony Project for our music fan..."
+   - The 2+ minute gap should now be filled with program-by-program updates
+
+3. Check timing:
+   - Sub-progress messages should add only 1-2 seconds each
+   - Total added time should be under 30 seconds for 10 programs
+
+4. Verify variety:
+   - Run the same search twice
+   - Messages should vary (not identical each time)
+
+Example expected output during deep inspection:
+```
+data: {"phase":"deep-inspection-item","data":{"programName":"Harmony Project","currentIndex":1,"totalPrograms":10},"message":"Ooh, let's see what Harmony Project has for our music lover..."}
+
+data: {"phase":"deep-inspection-item","data":{"programName":"Inner-City Arts","currentIndex":2,"totalPrograms":10},"message":"Checking out Inner-City Arts - could be perfect for a guitar player!"}
+```
