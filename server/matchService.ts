@@ -17,10 +17,12 @@ import {
   PhaseTimer,
   logApiCall,
 } from "./searchStorage";
+import { ProgressEmitter, createNoOpEmitter } from "./progressEmitter";
 
 export interface MatchOptions {
   maxCandidatesPerIteration?: number;
   maxIterations?: number;
+  emitter?: ProgressEmitter;
 }
 
 const DEFAULT_OPTIONS: MatchOptions = {
@@ -33,6 +35,7 @@ export async function findMatches(
   options: MatchOptions = {}
 ): Promise<MatchResponse> {
   const opts = { ...DEFAULT_OPTIONS, ...options };
+  const emitter = opts.emitter || createNoOpEmitter();
   const startTime = Date.now();
 
   const location = getLocationFromZip(input.zip);
@@ -57,6 +60,12 @@ export async function findMatches(
     const profileAnalysis = await analyzeProfile(input, sessionId);
     await profileTimer.complete({ interestsCount: profileAnalysis.combined?.searchInterests?.length || 0 });
 
+    emitter.emit("profile-analysis", {
+      interests: profileAnalysis.combined?.searchInterests || [],
+      formatPreference: profileAnalysis.combined?.formatPreference || "any",
+      completeness: profileAnalysis.profileCompleteness || "basic",
+    });
+
     await updateSearchSession(sessionId, {
       profileAnalysis: JSON.parse(JSON.stringify(profileAnalysis)),
     });
@@ -68,6 +77,12 @@ export async function findMatches(
       aiCount: queries.aiGeneratedQueries.length,
     });
 
+    const allQueries = [...queries.templateQueries, ...queries.aiGeneratedQueries];
+    emitter.emit("query-generation", {
+      queryCount: allQueries.length,
+      sampleQueries: allQueries.slice(0, 3),
+    });
+
     const searchResult = await orchestrateSearch(
       input,
       profileAnalysis,
@@ -75,7 +90,8 @@ export async function findMatches(
       queries,
       opts.maxCandidatesPerIteration,
       opts.maxIterations,
-      sessionId
+      sessionId,
+      emitter
     );
 
     const totalDurationMs = Date.now() - startTime;
@@ -87,6 +103,12 @@ export async function findMatches(
       finalProgramsCount: searchResult.results.counts.total,
       iterationCount: searchResult.metadata.iterations || 1,
       totalDurationMs,
+    });
+
+    emitter.emit("final-ranking", {
+      bestBets: searchResult.results.counts.bestBets,
+      goodOptions: searchResult.results.counts.goodOptions,
+      worthExploring: searchResult.results.counts.worthExploring,
     });
 
     return {

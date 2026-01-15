@@ -30,6 +30,7 @@ import {
   saveGeneratedQueries,
   PhaseTimer,
 } from "./searchStorage";
+import { ProgressEmitter, createNoOpEmitter } from "./progressEmitter";
 
 export interface OrchestrationResult {
   results: ResultsTiered;
@@ -50,8 +51,10 @@ export async function orchestrateSearch(
   initialQueries: GeneratedQueries,
   maxCandidatesPerIteration: number = 10,
   maxIterations: number = 3,
-  sessionId?: string
+  sessionId?: string,
+  emitter?: ProgressEmitter
 ): Promise<OrchestrationResult> {
+  const progressEmitter = emitter || createNoOpEmitter();
   const startTime = Date.now();
   const searchId = `search-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
 
@@ -131,6 +134,11 @@ export async function orchestrateSearch(
 
     totalRawResults += searchResults.results.length;
 
+    progressEmitter.emit("google-search", {
+      totalResults: searchResults.results.length,
+      iteration: iterationCount,
+    });
+
     if (sessionId && searchResults.results.length > 0) {
       await saveRawSearchResults(
         searchResults.results.map((r, idx) => ({
@@ -162,6 +170,12 @@ export async function orchestrateSearch(
 
     totalFilteredCandidates += lastCoarseFilterResult.candidateCount;
     totalDiscarded += lastCoarseFilterResult.discarded.length;
+
+    progressEmitter.emit("coarse-filter", {
+      kept: lastCoarseFilterResult.candidateCount,
+      discarded: lastCoarseFilterResult.discarded.length,
+      iteration: iterationCount,
+    });
 
     if (sessionId) {
       if (lastCoarseFilterResult.candidates.length > 0) {
@@ -203,6 +217,11 @@ export async function orchestrateSearch(
     if (topCandidates.length === 0) {
       console.log("No new candidates, checking if we should retry");
     } else {
+      progressEmitter.emit("firecrawl", {
+        pagesScraped: topCandidates.length,
+        iteration: iterationCount,
+      });
+
       const inspectTimer = sessionId ? new PhaseTimer(sessionId, "deep_inspection", iterationCount) : null;
       const newPrograms = await deepInspectCandidates(
         topCandidates,
@@ -222,12 +241,26 @@ export async function orchestrateSearch(
       totalPagesInspected += topCandidates.length;
       allPrograms.push(...newPrograms);
       console.log(`Programs extracted this iteration: ${newPrograms.length}`);
+
+      progressEmitter.emit("deep-inspection", {
+        programsEvaluated: newPrograms.length,
+        programNames: newPrograms.slice(0, 5).map(p => p.programName),
+        iteration: iterationCount,
+      });
     }
 
     const assessment = assessQuality(allPrograms);
     const decision = makeQualityDecision(assessment, iterationCount, maxIterations);
 
     console.log(`Quality decision: ${decision} (bestBets: ${assessment.bestBetsCount}, goodOptions: ${assessment.goodOptionsCount})`);
+
+    progressEmitter.emit("quality-gate", {
+      passed: decision === "proceed",
+      retryReason: decision === "retry" ? "Looking for more high-quality matches" : null,
+      bestBetsCount: assessment.bestBetsCount,
+      goodOptionsCount: assessment.goodOptionsCount,
+      iteration: iterationCount,
+    });
 
     if (decision === "proceed") {
       break;
