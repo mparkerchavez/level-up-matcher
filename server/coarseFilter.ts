@@ -13,19 +13,13 @@ import type {
 
 /**
  * Domains that should ALWAYS be discarded - never contain actual programs
+ * NOTE: Government domains (lacounty.gov, lacity.gov) are NOT blocked here
+ * because they contain legitimate program pages. They use path-based filtering instead.
  */
 const BLOCKLIST_DOMAINS: string[] = [
-  // Government admin pages (not programs)
-  "dcfs.lacounty.gov", // Foster care admin, not programs
-  "dpss.lacounty.gov", // Social services admin
-  "dmh.lacounty.gov", // Mental health admin
-  "lacoe.edu", // Education admin
-  "lavote.gov", // Voting
-  "lacounty.gov", // County admin pages
-
   // Wrong services entirely
-  "laanimalservices.com", // Animal shelters!
-  "animalservices", // Any animal services
+  "laanimalservices.com",
+  "animalservices",
 
   // Directory sites (list programs, ARE NOT programs)
   "yelp.com",
@@ -35,7 +29,7 @@ const BLOCKLIST_DOMAINS: string[] = [
   "charitynavigator.org",
   "volunteermatch.org",
   "findhelp.org",
-  "211la.org", // Directory, not programs
+  "211la.org",
 
   // Social media (posts, not program pages)
   "facebook.com",
@@ -57,18 +51,126 @@ const BLOCKLIST_DOMAINS: string[] = [
   "dailynews.com",
   "laist.com",
   "patch.com",
+  "imprintnews.org",
+  "the74million.org",
 
   // Job boards
   "indeed.com",
   "glassdoor.com",
   "ziprecruiter.com",
-  "linkedin.com/jobs",
 
   // Generic tourism/lifestyle
   "timeout.com",
   "tripadvisor.com",
-  "yelp.com",
+
+  // Voting (not youth programs)
+  "lavote.gov",
 ];
+
+/**
+ * Government domains that need PATH-BASED filtering
+ * These domains have BOTH admin pages (block) AND program pages (allow)
+ */
+const GOVERNMENT_DOMAINS: string[] = [
+  "lacounty.gov",
+  "lacity.gov",
+  "lacity.org",
+  "dcfs.lacounty.gov",
+  "parks.lacounty.gov",
+  "dpss.lacounty.gov",
+  "dmh.lacounty.gov",
+  "lacoe.edu",
+];
+
+/**
+ * URL paths on government sites that indicate PROGRAM PAGES (allow these)
+ */
+const GOVERNMENT_PROGRAM_PATHS: string[] = [
+  "/youth",
+  "/kids",
+  "/children",
+  "/teens",
+  "/programs",
+  "/summer",
+  "/sports",
+  "/activities",
+  "/classes",
+  "/camps",
+  "/free-",
+  "/lakids",
+  "/reccenter",
+  "/recreation",
+  "/family",
+];
+
+/**
+ * URL paths on government sites that indicate ADMIN PAGES (block these)
+ */
+const GOVERNMENT_ADMIN_PATHS: string[] = [
+  "/become-a-foster",
+  "/caregivers",
+  "/resource-family",
+  "/policies",
+  "/regulations",
+  "/forms",
+  "/reports",
+  "/statistics",
+  "/data",
+  "/budget",
+  "/board",
+  "/commission",
+  "/employment",
+  "/careers",
+  "/rfp",
+  "/bid",
+  "/contract",
+];
+
+/**
+ * Smart filtering for government URLs
+ * Returns: { allowed: true } for program pages, { allowed: false, reason: string } for admin pages
+ */
+function filterGovernmentUrl(url: string): { allowed: boolean; reason: string | null } {
+  const urlLower = url.toLowerCase();
+  
+  // Check if this is a government domain
+  const isGovernmentSite = GOVERNMENT_DOMAINS.some(domain => urlLower.includes(domain));
+  
+  if (!isGovernmentSite) {
+    return { allowed: true, reason: null }; // Not a government site, don't filter here
+  }
+  
+  // Check for program paths (ALLOW)
+  for (const programPath of GOVERNMENT_PROGRAM_PATHS) {
+    if (urlLower.includes(programPath)) {
+      return { allowed: true, reason: null };
+    }
+  }
+  
+  // Check for admin paths (BLOCK)
+  for (const adminPath of GOVERNMENT_ADMIN_PATHS) {
+    if (urlLower.includes(adminPath)) {
+      return { allowed: false, reason: `Government admin page: ${adminPath}` };
+    }
+  }
+  
+  // For government sites without clear signals, check the path depth
+  // Root pages and shallow paths are usually admin/landing pages
+  try {
+    const parsed = new URL(url);
+    const pathSegments = parsed.pathname.split('/').filter(Boolean);
+    
+    // Root page or single segment (e.g., /about) - likely admin
+    if (pathSegments.length <= 1) {
+      return { allowed: false, reason: "Government landing/admin page (shallow path)" };
+    }
+    
+    // Deeper paths might be programs - allow but note uncertainty
+    return { allowed: true, reason: null };
+  } catch {
+    return { allowed: false, reason: "Government page (could not parse URL)" };
+  }
+}
 
 /**
  * URL path patterns that indicate non-program pages
@@ -525,6 +627,15 @@ function codeBasedPreFilter(results: SearchResult[]): PreFilterResult {
       }
     }
 
+    // Smart government URL filtering
+    if (!shouldDiscard) {
+      const govFilter = filterGovernmentUrl(result.url);
+      if (!govFilter.allowed) {
+        shouldDiscard = true;
+        discardReason = govFilter.reason || "Blocked government page";
+      }
+    }
+
     if (shouldDiscard) {
       discarded.push({ url: result.url, reason: discardReason });
     } else {
@@ -897,11 +1008,29 @@ export async function coarseFilterResults(
 
   if (preFilterResult.discarded.length > 0) {
     const reasons: Record<string, number> = {};
+    let govProgramsAllowed = 0;
+    let govAdminBlocked = 0;
+    
     for (const d of preFilterResult.discarded) {
       const key = d.reason.split(":")[0];
       reasons[key] = (reasons[key] || 0) + 1;
+      
+      if (d.reason.includes("Government admin")) {
+        govAdminBlocked++;
+      }
     }
+    
+    // Count government programs that passed
+    for (const p of preFilterResult.passed) {
+      if (GOVERNMENT_DOMAINS.some(domain => p.url.toLowerCase().includes(domain))) {
+        govProgramsAllowed++;
+      }
+    }
+    
     console.log(`Block reasons: ${JSON.stringify(reasons)}`);
+    if (govProgramsAllowed > 0 || govAdminBlocked > 0) {
+      console.log(`Government filtering: ${govProgramsAllowed} program pages allowed, ${govAdminBlocked} admin pages blocked`);
+    }
   }
 
   const allDiscarded: Array<{ url: string; reason: string }> = [
