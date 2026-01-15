@@ -962,6 +962,13 @@ export async function registerRoutes(
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
 
+    // Track if client disconnected
+    let clientDisconnected = false;
+    req.on("close", () => {
+      clientDisconnected = true;
+      console.log("SSE client disconnected");
+    });
+
     const emitter = createProgressEmitter(res);
 
     const input: YouthProfileInput = {
