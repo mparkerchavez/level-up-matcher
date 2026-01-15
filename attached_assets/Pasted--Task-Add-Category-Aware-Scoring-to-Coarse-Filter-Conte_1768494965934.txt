@@ -1,0 +1,264 @@
+## Task: Add Category-Aware Scoring to Coarse Filter
+
+## Context
+Programs like Alliance for Children's Rights (legal services) and A Sense of Home (housing) keep appearing high in results even when a youth wants gymnastics, art, or sports. These organizations serve foster youth, so they get the "foster-specific" bonus, but they're the wrong TYPE of program for activity-focused youth.
+
+We need to detect when there's a mismatch between what the youth wants (activities) and what the program offers (legal services, housing, advocacy), and adjust scoring accordingly.
+
+## Plan
+1. Define activity-focused interest keywords
+2. Define service-type keywords that indicate Legal/Housing/Advocacy programs
+3. In calculateScore, detect mismatches and apply a penalty
+4. Add logging to track when category penalties are applied
+
+## Instructions
+
+### Step 1: Add category detection constants (in coarseFilter.ts, after KNOWN_GOOD_ORGS around line 194)
+
+```typescript
+/**
+ * Interest keywords that indicate youth wants ACTIVITIES (sports, arts, classes, etc.)
+ * When these are present, we should deprioritize non-activity programs
+ */
+const ACTIVITY_INTERESTS: string[] = [
+  "sports",
+  "gymnastics",
+  "football",
+  "basketball",
+  "soccer",
+  "baseball",
+  "track",
+  "volleyball",
+  "swimming",
+  "dance",
+  "art",
+  "music",
+  "singing",
+  "guitar",
+  "piano",
+  "theater",
+  "drama",
+  "cooking",
+  "culinary",
+  "fashion",
+  "photography",
+  "coding",
+  "robotics",
+  "gaming",
+  "film",
+  "writing",
+  "drawing",
+  "painting",
+];
+
+/**
+ * Keywords in title/snippet that indicate NON-ACTIVITY programs
+ * These serve foster youth but aren't the activities youth are looking for
+ */
+const NON_ACTIVITY_PROGRAM_SIGNALS: string[] = [
+  // Legal services
+  "legal services",
+  "legal aid",
+  "legal advocacy",
+  "attorney",
+  "lawyer",
+  "court",
+  "rights advocacy",
+  "policy advocacy",
+  
+  // Housing
+  "housing",
+  "transitional living",
+  "apartment",
+  "independent living program",
+  "ilp",
+  "aging out",
+  "aged out",
+  "furniture",
+  "furnish",
+  
+  // Pure advocacy (not direct services)
+  "advocacy organization",
+  "policy change",
+  "legislative",
+  "systemic change",
+  
+  // Adult-focused
+  "resource family",
+  "foster parent",
+  "caregiver support",
+];
+```
+
+### Step 2: Add helper function to detect activity-focused profiles (after the constants)
+
+```typescript
+/**
+ * Determines if a youth's profile is primarily activity-focused
+ * (looking for sports, arts, classes) vs. support-focused (housing, legal, general mentorship)
+ */
+function isActivityFocusedProfile(searchInterests: string[]): boolean {
+  const activityCount = searchInterests.filter(interest =>
+    ACTIVITY_INTERESTS.some(activity => 
+      interest.toLowerCase().includes(activity)
+    )
+  ).length;
+  
+  // If more than half of interests are activity-related, it's activity-focused
+  return activityCount >= Math.ceil(searchInterests.length / 2);
+}
+
+/**
+ * Detects if a search result appears to be a non-activity program
+ * (legal services, housing, pure advocacy)
+ */
+function isNonActivityProgram(title: string, snippet: string, url: string): { isNonActivity: boolean; reason: string | null } {
+  const combined = `${title} ${snippet}`.toLowerCase();
+  
+  for (const signal of NON_ACTIVITY_PROGRAM_SIGNALS) {
+    if (combined.includes(signal)) {
+      return { isNonActivity: true, reason: signal };
+    }
+  }
+  
+  return { isNonActivity: false, reason: null };
+}
+```
+
+### Step 3: Update calculateScore to apply category penalty
+
+Find the `calculateScore` function (around line 466). Add the category mismatch check after the existing scoring logic, before the score cap.
+
+**Find this section (around line 551-557):**
+```typescript
+  // Signup indicators
+  if (
+    url.includes("/apply") ||
+    url.includes("/register") ||
+    url.includes("/enroll") ||
+    url.includes("/signup") ||
+    url.includes("/sign-up")
+  ) {
+    score += 10;
+  }
+
+  // Cap score
+  score = Math.min(100, Math.max(50, score));
+
+  return { score, category };
+}
+```
+
+**Replace with:**
+```typescript
+  // Signup indicators
+  if (
+    url.includes("/apply") ||
+    url.includes("/register") ||
+    url.includes("/enroll") ||
+    url.includes("/signup") ||
+    url.includes("/sign-up")
+  ) {
+    score += 10;
+  }
+
+  // Category mismatch penalty
+  // If youth wants activities but this is a legal/housing/advocacy program, deprioritize
+  const isActivityProfile = isActivityFocusedProfile(analysis.combined.searchInterests);
+  const nonActivityCheck = isNonActivityProgram(title, snippet, url);
+  
+  if (isActivityProfile && nonActivityCheck.isNonActivity) {
+    score -= 25;
+    category = "category-mismatch";
+  }
+
+  // Cap score
+  score = Math.min(100, Math.max(50, score));
+
+  return { score, category };
+}
+```
+
+### Step 4: Update logging to track category mismatches
+
+Find the category breakdown logging section (around line 646). Update it to track category mismatches.
+
+**Find:**
+```typescript
+  // Summary logging
+  const categoryBreakdown: Record<string, number> = {};
+  const scoreRanges = { high: 0, medium: 0, low: 0 };
+  const interestMatchCount = { strong: 0, moderate: 0, weak: 0, none: 0 };
+```
+
+**Replace with:**
+```typescript
+  // Summary logging
+  const categoryBreakdown: Record<string, number> = {};
+  const scoreRanges = { high: 0, medium: 0, low: 0 };
+  const interestMatchCount = { strong: 0, moderate: 0, weak: 0, none: 0 };
+  let categoryMismatchCount = 0;
+```
+
+**Then find (in the for loop):**
+```typescript
+    // Track interest matching strength
+    if (c.dominated === "interest-match") {
+      if (c.coarseScore >= 85) interestMatchCount.strong++;
+      else if (c.coarseScore >= 70) interestMatchCount.moderate++;
+      else interestMatchCount.weak++;
+    } else {
+      interestMatchCount.none++;
+    }
+```
+
+**Replace with:**
+```typescript
+    // Track interest matching strength
+    if (c.dominated === "interest-match") {
+      if (c.coarseScore >= 85) interestMatchCount.strong++;
+      else if (c.coarseScore >= 70) interestMatchCount.moderate++;
+      else interestMatchCount.weak++;
+    } else if (c.dominated === "category-mismatch") {
+      categoryMismatchCount++;
+    } else {
+      interestMatchCount.none++;
+    }
+```
+
+**Finally, find the console.log output (around line 668):**
+```typescript
+  console.log(`Interest matches: Strong(85+): ${interestMatchCount.strong}, Moderate(70-84): ${interestMatchCount.moderate}, Weak(<70): ${interestMatchCount.weak}`);
+```
+
+**Replace with:**
+```typescript
+  console.log(`Interest matches: Strong(85+): ${interestMatchCount.strong}, Moderate(70-84): ${interestMatchCount.moderate}, Weak(<70): ${interestMatchCount.weak}`);
+  if (categoryMismatchCount > 0) {
+    console.log(`Category mismatches (legal/housing for activity-focused youth): ${categoryMismatchCount} programs deprioritized`);
+  }
+```
+
+## Testing
+
+1. Run Test Case 6 (Gymnastics girl) again:
+   - Age: 11
+   - ZIP: 90003
+   - Ethnicity: Black/African American
+   - Gender: Female
+   - Bio: "Youth is interested in gymnastics. Also interested in sports, life skills, art/music, and academic programs. Prefers in-person."
+
+2. Check console logs for:
+   - "Category mismatches" line showing how many programs were deprioritized
+   - Alliance for Children's Rights should now score lower (was ~90, should be ~65)
+   - A Sense of Home should now score lower (was 100, should be ~75)
+
+3. Check final results:
+   - ACR and A Sense of Home should either be gone or in "Worth Exploring"
+   - Activity-focused programs should rank higher
+
+4. Verify the penalty isn't too aggressive by running Test Case 9 (Medical Career teen):
+   - Age: 15
+   - ZIP: 90241
+   - Bio: "Youth is interested in the medical field and healthcare careers. Looking for connection, academic support, and career exploration programs."
+   - For this profile, ACR might actually be relevant (educational advocacy) so it shouldn't be penalized as harshly
