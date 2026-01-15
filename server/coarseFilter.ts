@@ -194,6 +194,177 @@ const KNOWN_GOOD_ORGS: string[] = [
 ];
 
 // ============================================
+// DOMAIN DEDUPLICATION HELPERS
+// ============================================
+
+/**
+ * Extracts the organization domain from a URL for grouping purposes.
+ * Strips www. and handles subdomains intelligently.
+ * Examples:
+ *   https://www.ymcala.org/programs/fyi → ymcala.org
+ *   https://www.bgcmla.org/challengers → bgcmla.org
+ *   https://youth.ymca.org/programs → ymca.org
+ */
+function extractOrgDomain(url: string): string {
+  try {
+    const parsed = new URL(url);
+    let hostname = parsed.hostname.toLowerCase();
+    
+    // Remove www. prefix
+    if (hostname.startsWith("www.")) {
+      hostname = hostname.substring(4);
+    }
+    
+    // For subdomains, extract the main org domain (last two parts)
+    // e.g., youth.ymca.org → ymca.org
+    const parts = hostname.split(".");
+    if (parts.length > 2) {
+      // Keep last two parts (domain + TLD)
+      hostname = parts.slice(-2).join(".");
+    }
+    
+    return hostname;
+  } catch {
+    // If URL parsing fails, return the original URL as-is
+    return url.toLowerCase();
+  }
+}
+
+/**
+ * Scores a URL path to determine which page is most relevant for a given domain.
+ * Higher score = better choice for inspection.
+ */
+function scoreUrlPath(
+  url: string,
+  profileInterests: string[]
+): number {
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.toLowerCase();
+    let score = 0;
+    
+    // Prefer program-specific paths over homepages
+    const goodPathPatterns = [
+      "/programs",
+      "/youth",
+      "/services",
+      "/teens",
+      "/kids",
+      "/children",
+      "/foster",
+      "/mentorship",
+      "/classes",
+      "/activities",
+    ];
+    
+    for (const pattern of goodPathPatterns) {
+      if (path.includes(pattern)) {
+        score += 20;
+        break; // Only count once
+      }
+    }
+    
+    // Bonus for paths containing profile interests
+    for (const interest of profileInterests) {
+      if (path.includes(interest.toLowerCase())) {
+        score += 30; // Strong signal - path matches youth's interest
+        break;
+      }
+    }
+    
+    // Penalize generic pages
+    const genericPatterns = ["/locations", "/about", "/contact", "/get-involved"];
+    for (const pattern of genericPatterns) {
+      if (path.includes(pattern)) {
+        score -= 15;
+        break;
+      }
+    }
+    
+    // Slight preference for moderate path depth
+    // Root "/" is too generic, but very deep paths are often location-specific
+    const pathDepth = path.split("/").filter(Boolean).length;
+    if (pathDepth === 0) {
+      score -= 10; // Root path - likely homepage
+    } else if (pathDepth === 1 || pathDepth === 2) {
+      score += 10; // Good depth - likely a main section
+    } else if (pathDepth > 3) {
+      score -= 5; // Very deep - might be too specific/location page
+    }
+    
+    return score;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Deduplicates candidates by domain, keeping only the best URL per organization.
+ * "Best" is determined by URL path quality and coarse score.
+ */
+function deduplicateByDomain(
+  candidates: CoarseFilteredCandidate[],
+  profileInterests: string[]
+): CoarseFilteredCandidate[] {
+  // Group candidates by organization domain
+  const domainGroups = new Map<string, CoarseFilteredCandidate[]>();
+  
+  for (const candidate of candidates) {
+    const domain = extractOrgDomain(candidate.url);
+    const existing = domainGroups.get(domain) || [];
+    existing.push(candidate);
+    domainGroups.set(domain, existing);
+  }
+  
+  // For each domain, pick the best candidate
+  const deduplicated: CoarseFilteredCandidate[] = [];
+  const duplicatesRemoved: Array<{ domain: string; kept: string; removed: string[] }> = [];
+  
+  const entries = Array.from(domainGroups.entries());
+  for (const [domain, group] of entries) {
+    if (group.length === 1) {
+      // No duplicates for this domain
+      deduplicated.push(group[0]);
+    } else {
+      // Score each candidate and pick the best
+      const scored = group.map((candidate: CoarseFilteredCandidate) => ({
+        candidate,
+        pathScore: scoreUrlPath(candidate.url, profileInterests),
+        totalScore: scoreUrlPath(candidate.url, profileInterests) + candidate.coarseScore,
+      }));
+      
+      // Sort by total score descending
+      scored.sort((a: { candidate: CoarseFilteredCandidate; pathScore: number; totalScore: number }, b: { candidate: CoarseFilteredCandidate; pathScore: number; totalScore: number }) => b.totalScore - a.totalScore);
+      
+      // Keep the best one
+      const best = scored[0].candidate;
+      deduplicated.push(best);
+      
+      // Track what was removed (for logging)
+      const removed = scored.slice(1).map((s: { candidate: CoarseFilteredCandidate; pathScore: number; totalScore: number }) => s.candidate.url);
+      if (removed.length > 0) {
+        duplicatesRemoved.push({
+          domain,
+          kept: best.url,
+          removed,
+        });
+      }
+    }
+  }
+  
+  // Log deduplication results
+  if (duplicatesRemoved.length > 0) {
+    console.log(`\n--- Domain Deduplication ---`);
+    console.log(`Deduplicated ${duplicatesRemoved.reduce((sum, d) => sum + d.removed.length, 0)} URLs from ${duplicatesRemoved.length} domains:`);
+    for (const dup of duplicatesRemoved) {
+      console.log(`  ${dup.domain}: kept "${dup.kept.substring(0, 60)}...", removed ${dup.removed.length} others`);
+    }
+  }
+  
+  return deduplicated;
+}
+
+// ============================================
 // CODE-BASED PRE-FILTER
 // ============================================
 
@@ -732,8 +903,17 @@ export function prioritizeCandidates(
 
 export function getTopCandidates(
   candidates: CoarseFilteredCandidate[],
+  profileInterests: string[] = [],
   maxCount: number = 15,
 ): CoarseFilteredCandidate[] {
-  const prioritized = prioritizeCandidates(candidates);
+  // Step 1: Deduplicate by domain first
+  const deduplicated = deduplicateByDomain(candidates, profileInterests);
+  
+  console.log(`Deduplication: ${candidates.length} candidates → ${deduplicated.length} unique domains`);
+  
+  // Step 2: Prioritize and sort
+  const prioritized = prioritizeCandidates(deduplicated);
+  
+  // Step 3: Take top N
   return prioritized.slice(0, maxCount);
 }

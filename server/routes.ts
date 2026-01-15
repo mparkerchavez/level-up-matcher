@@ -602,7 +602,11 @@ export async function registerRoutes(
         analysis,
         location
       );
-      const topCandidates = getTopCandidates(filterResult.candidates, 15);
+      const topCandidates = getTopCandidates(
+        filterResult.candidates,
+        analysis.combined.searchInterests,
+        15
+      );
 
       return res.json({
         input,
@@ -740,7 +744,11 @@ export async function registerRoutes(
         analysis,
         location
       );
-      const topCandidates = getTopCandidates(filterResult.candidates, candidateLimit);
+      const topCandidates = getTopCandidates(
+        filterResult.candidates,
+        analysis.combined.searchInterests,
+        candidateLimit
+      );
 
       const programs = await deepInspectCandidates(
         topCandidates,

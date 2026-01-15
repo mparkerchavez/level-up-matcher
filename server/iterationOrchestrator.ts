@@ -210,7 +210,11 @@ export async function orchestrateSearch(
     const newCandidates = lastCoarseFilterResult.candidates.filter(
       c => !inspectedUrls.has(c.url)
     );
-    const topCandidates = getTopCandidates(newCandidates, maxCandidatesPerIteration);
+    const topCandidates = getTopCandidates(
+      newCandidates,
+      analysis.combined.searchInterests,
+      maxCandidatesPerIteration
+    );
 
     console.log(`New candidates to inspect: ${topCandidates.length}`);
 
