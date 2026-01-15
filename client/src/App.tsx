@@ -4,13 +4,125 @@ import {
   Search, MapPin, User, Heart, Star, CheckCircle, 
   XCircle, AlertTriangle, ArrowRight, Download, 
   Filter, Sparkles, BookOpen, Monitor, Music, 
-  Briefcase, Smile, FileText, BrainCircuit 
+  Briefcase, Smile, FileText, BrainCircuit, ChevronDown, ChevronRight, Circle
 } from 'lucide-react';
 import { PROGRAM_DATABASE } from "./data";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+
+// --- PHASE PROGRESS TYPES AND MAPPING ---
+
+interface PhaseProgress {
+  phase: string;
+  displayName: string;
+  status: 'in-progress' | 'complete';
+  messages: string[];
+  summary?: string;
+}
+
+const phaseDisplayNames: Record<string, string> = {
+  'profile-analysis': 'Profile Analysis',
+  'query-generation': 'Building Search Strategy',
+  'google-search': 'Searching the Web',
+  'coarse-filter': 'Filtering Results',
+  'firecrawl': 'Reading Websites',
+  'deep-inspection': 'Evaluating Programs',
+  'deep-inspection-item': 'Evaluating Programs',
+  'quality-gate': 'Quality Check',
+  'final-ranking': 'Organizing Results'
+};
+
+function generatePhaseSummary(phase: PhaseProgress): string {
+  const lastMessage = phase.messages[phase.messages.length - 1];
+  if (lastMessage && lastMessage.length > 60) {
+    return lastMessage.substring(0, 57) + '...';
+  }
+  return lastMessage || 'Complete';
+}
+
+// --- COLLAPSIBLE PROGRESS DISPLAY COMPONENT ---
+
+function ProgressDisplay({ 
+  phaseProgress, 
+  expandedPhases, 
+  setExpandedPhases 
+}: { 
+  phaseProgress: PhaseProgress[], 
+  expandedPhases: Set<string>, 
+  setExpandedPhases: React.Dispatch<React.SetStateAction<Set<string>>> 
+}) {
+  const togglePhase = (phase: string) => {
+    setExpandedPhases(prev => {
+      const next = new Set(prev);
+      if (next.has(phase)) {
+        next.delete(phase);
+      } else {
+        next.add(phase);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div className="w-full max-w-2xl space-y-3">
+      {phaseProgress.map((phase) => {
+        const isExpanded = expandedPhases.has(phase.phase);
+        const isCurrentPhase = phase.status === 'in-progress';
+        const isComplete = phase.status === 'complete';
+
+        return (
+          <div 
+            key={phase.phase} 
+            className={`border-l-2 pl-4 ${isComplete ? 'border-emerald-500' : 'border-primary'}`}
+            data-testid={`phase-group-${phase.phase}`}
+          >
+            <div 
+              className={`flex items-center gap-2 ${isComplete ? 'cursor-pointer hover:opacity-80' : ''}`}
+              onClick={() => isComplete && togglePhase(phase.phase)}
+              data-testid={`phase-header-${phase.phase}`}
+            >
+              {isComplete ? (
+                <CheckCircle size={16} className="text-emerald-500 shrink-0" />
+              ) : (
+                <Circle size={16} className="text-primary animate-pulse shrink-0" />
+              )}
+              
+              <span className={`font-medium ${isComplete ? 'text-slate-700' : 'text-slate-900'}`}>
+                {phase.displayName}
+              </span>
+              
+              {isComplete && (
+                <span className="ml-auto text-slate-400">
+                  {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </span>
+              )}
+            </div>
+
+            <div className="mt-1 pl-6">
+              {isCurrentPhase ? (
+                <div className="text-sm text-slate-600 animate-fadeIn" data-testid={`phase-current-message-${phase.phase}`}>
+                  {phase.messages[phase.messages.length - 1]}
+                </div>
+              ) : isComplete && !isExpanded ? (
+                <div className="text-xs text-slate-500" data-testid={`phase-summary-${phase.phase}`}>
+                  {phase.summary}
+                </div>
+              ) : isComplete && isExpanded ? (
+                <div className="space-y-1" data-testid={`phase-messages-${phase.phase}`}>
+                  {phase.messages.map((msg, i) => (
+                    <div key={i} className="text-xs text-slate-500">{msg}</div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 // --- HELPER FUNCTIONS ---
 
@@ -325,6 +437,8 @@ function LevelUpMatcher() {
   const [matches, setMatches] = useState([]);
   const [webResults, setWebResults] = useState([]);
   const [searchLogs, setSearchLogs] = useState([]);
+  const [phaseProgress, setPhaseProgress] = useState<PhaseProgress[]>([]);
+  const [expandedPhases, setExpandedPhases] = useState<Set<string>>(new Set());
 
   // --- MAIN SEARCH FUNCTION ---
   // Sends profile to backend /api/match-v2 endpoint for full multi-phase AI-powered matching
@@ -404,7 +518,9 @@ function LevelUpMatcher() {
   const runHybridSearch = async () => {
     setStep('searching');
     setIsLoading(true);
-    setSearchLogs(["Connecting to multi-phase matching engine..."]);
+    setSearchLogs([]);
+    setPhaseProgress([]);
+    setExpandedPhases(new Set());
 
     const abortController = new AbortController();
 
@@ -501,9 +617,58 @@ function LevelUpMatcher() {
                 // Handle error from backend
                 throw new Error(event.message || 'Search failed');
               } else {
-                // Progress update - add the playful message to logs
-                if (event.message) {
-                  setSearchLogs(prev => [...prev, event.message]);
+                // Progress update - use phase-based tracking
+                const phaseName = event.phase;
+                const message = event.message || event.data?.message;
+                
+                if (message && phaseName) {
+                  // Determine the parent phase (deep-inspection-item groups under deep-inspection)
+                  const parentPhase = phaseName === 'deep-inspection-item' ? 'deep-inspection' : phaseName;
+                  
+                  setPhaseProgress(prev => {
+                    const existing = prev.find(p => p.phase === parentPhase);
+                    
+                    if (existing) {
+                      // Update existing phase
+                      return prev.map((p, idx) => {
+                        if (p.phase === parentPhase) {
+                          return {
+                            ...p,
+                            messages: [...p.messages, message],
+                            status: 'in-progress' as const
+                          };
+                        }
+                        // Mark previous phases as complete
+                        const currentIndex = prev.findIndex(pp => pp.phase === parentPhase);
+                        if (idx < currentIndex && p.status === 'in-progress') {
+                          return {
+                            ...p,
+                            status: 'complete' as const,
+                            summary: generatePhaseSummary(p)
+                          };
+                        }
+                        return p;
+                      });
+                    } else {
+                      // Mark all previous phases as complete
+                      const updatedPrev = prev.map(p => ({
+                        ...p,
+                        status: 'complete' as const,
+                        summary: p.summary || generatePhaseSummary(p)
+                      }));
+                      
+                      // Add new phase
+                      return [...updatedPrev, {
+                        phase: parentPhase,
+                        displayName: phaseDisplayNames[parentPhase] || parentPhase,
+                        status: 'in-progress' as const,
+                        messages: [message]
+                      }];
+                    }
+                  });
+                  
+                  // Also keep searchLogs for fallback display
+                  setSearchLogs(prev => [...prev, message]);
                 }
               }
             } catch (parseError) {
@@ -711,21 +876,25 @@ function LevelUpMatcher() {
 
         {/* STEP 2: SEARCH SIMULATION */}
         {step === 'searching' && (
-          <div className="p-8 flex flex-col items-center justify-center min-h-[400px]">
+          <div className="p-8 flex flex-col items-center min-h-[400px]">
             <div className="relative mb-8">
               <div className="w-16 h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
               <div className="absolute inset-0 flex items-center justify-center">
                 <BrainCircuit className="text-primary animate-pulse" size={24} />
               </div>
             </div>
-            <div className="w-full max-w-2xl space-y-2">
-              {searchLogs.map((log, i) => (
-                <div key={i} className="flex items-center gap-2 text-sm text-slate-600 animate-fadeIn">
-                  <CheckCircle size={14} className="text-emerald-500 shrink-0" />
-                  <span>{log}</span>
-                </div>
-              ))}
-            </div>
+            
+            {phaseProgress.length > 0 ? (
+              <ProgressDisplay 
+                phaseProgress={phaseProgress}
+                expandedPhases={expandedPhases}
+                setExpandedPhases={setExpandedPhases}
+              />
+            ) : (
+              <div className="text-sm text-slate-500 animate-pulse">
+                Initializing search...
+              </div>
+            )}
           </div>
         )}
 
