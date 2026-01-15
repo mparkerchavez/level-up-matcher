@@ -1,0 +1,166 @@
+## Task: Replace fake progress messages with real SSE streaming from backend
+
+## Context
+Currently, the search progress screen shows fake progress messages on a 15-second timer (in App.tsx). The backend now streams real progress events via SSE at POST `/api/match-v2/stream`, including playful AI-generated messages. We need to connect the frontend to consume these real events and display them.
+
+## Plan
+1. Remove the fake setInterval-based progress simulation
+2. Create an SSE connection to the streaming endpoint
+3. Parse incoming events and display the playful messages
+4. Handle the "complete" event to transition to results
+5. Handle errors gracefully
+
+## Instructions
+
+### Step 1: Understand current implementation
+
+The current fake progress is in `client/src/App.tsx` around lines 425-430:
+```typescript
+const logInterval = setInterval(() => {
+  if (!intervalCleared && messageIndex < phaseMessages.length) {
+    setSearchLogs(prev => [...prev, phaseMessages[messageIndex]]);
+    messageIndex++;
+  }
+}, 15000);
+```
+
+We need to replace this pattern with real SSE consumption.
+
+### Step 2: Create SSE consumption logic
+
+Replace the search submission logic to use the streaming endpoint. Since SSE typically uses GET but our endpoint is POST, we'll use fetch with a ReadableStream.
+
+Find where the search is initiated (likely where `/api/match-v2` is called via POST) and replace it with something like this:
+```typescript
+const handleSearchSubmit = async (profileData: ProfileData) => {
+  // Reset state
+  setSearchLogs([]);
+  setIsSearching(true);
+  setSearchError(null);
+  
+  try {
+    const response = await fetch('/api/match-v2/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(profileData),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Search failed: ${response.statusText}`);
+    }
+
+    const reader = response.body?.getReader();
+    const decoder = new TextDecoder();
+    
+    if (!reader) {
+      throw new Error('No response body');
+    }
+
+    let buffer = '';
+    
+    while (true) {
+      const { done, value } = await reader.read();
+      
+      if (done) break;
+      
+      buffer += decoder.decode(value, { stream: true });
+      
+      // Parse SSE events from buffer
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || ''; // Keep incomplete line in buffer
+      
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          const jsonStr = line.slice(6); // Remove 'data: ' prefix
+          
+          try {
+            const event = JSON.parse(jsonStr);
+            
+            if (event.phase === 'complete') {
+              // Search finished - set results and transition
+              setSearchResults(event.results);
+              setIsSearching(false);
+            } else if (event.phase === 'error') {
+              // Handle error from backend
+              throw new Error(event.message || 'Search failed');
+            } else {
+              // Progress update - add the playful message to logs
+              if (event.message) {
+                setSearchLogs(prev => [...prev, event.message]);
+              }
+            }
+          } catch (parseError) {
+            console.error('Failed to parse SSE event:', parseError);
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Search error:', error);
+    setSearchError(error instanceof Error ? error.message : 'Search failed');
+    setIsSearching(false);
+  }
+};
+```
+
+### Step 3: Remove the old setInterval logic
+
+Delete or comment out:
+- The `phaseMessages` array of fake messages
+- The `setInterval` that adds fake messages every 15 seconds
+- The `clearInterval` cleanup for that interval
+
+### Step 4: Update the progress display component
+
+The current progress display likely shows messages from `searchLogs` state. This should continue to work, but verify:
+- Messages appear as they stream in (not all at once)
+- Each message shows with a checkmark or similar indicator
+- The display handles variable message lengths gracefully
+
+### Step 5: Ensure proper cleanup on unmount or cancel
+
+If the user navigates away or cancels during search:
+```typescript
+// If you have a cancel mechanism, abort the fetch
+const abortController = new AbortController();
+
+// In fetch call:
+const response = await fetch('/api/match-v2/stream', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(profileData),
+  signal: abortController.signal,
+});
+
+// On cleanup/cancel:
+abortController.abort();
+```
+
+### Step 6: Handle edge cases
+
+- If the connection drops mid-stream, show an error message
+- If no messages arrive for 60+ seconds, consider showing a "still working..." indicator
+- Ensure the "complete" event properly triggers the transition to results screen
+
+## Testing
+
+1. Start the app and submit a test search with:
+   - Age: 16
+   - ZIP: 90033
+   - Bio: "Youth loves music and guitar"
+
+2. Watch the progress screen - you should see:
+   - Real messages appearing as each phase completes (not on a timer)
+   - Playful, varied messages like "Ooh, a music lover who plays guitar!"
+   - Messages appearing at irregular intervals (matching actual backend progress)
+   - The long gap during deep-inspection (this is expected for now)
+
+3. Verify the transition to results works when search completes
+
+4. Test error handling:
+   - Submit with invalid data and verify error is shown
+   - Check browser console for any errors during streaming
+
+5. Compare timing: The messages should appear much faster initially (profile analysis, query generation) and then slow down during deep inspection - this matches real backend work, unlike the old 15-second fixed intervals.
