@@ -1,0 +1,261 @@
+## Task: Simplify progress UI - remove expand/collapse, relocate spinner
+
+## Context
+The expand/collapse adds unnecessary complexity since most phases have only one message. The truncation wastes horizontal space. We want a simpler design:
+- All messages shown in full (no truncation)
+- Completed phases: smaller gray font
+- Current phase: larger prominent font  
+- Deep inspection: only show latest message (updates in place)
+- Move spinner to header, remove center icon
+
+## Plan
+1. Remove expand/collapse functionality
+2. Show full messages for all phases (no truncation)
+3. Differentiate completed vs current phase by font size/color
+4. Keep only latest message for deep inspection sub-progress
+5. Move spinner to blue header bar (top right)
+6. Remove the center spinner/icon
+
+## Instructions
+
+### Step 1: Remove expand/collapse state and logic
+
+Remove these from the component:
+- `expandedPhases` state
+- `setExpandedPhases` state setter
+- `togglePhase` function
+- Click handlers on phase headers
+- Expand/collapse icons (▶ ▼)
+
+### Step 2: Simplify the phase display component
+
+```tsx
+function ProgressDisplay({ phaseProgress, isSearching }) {
+  return (
+    <div className="progress-container">
+      {phaseProgress.map((phase) => {
+        const isCurrentPhase = phase.status === 'in-progress';
+        const isComplete = phase.status === 'complete';
+        
+        // For display, get the latest message (especially for deep-inspection)
+        const displayMessage = phase.messages[phase.messages.length - 1];
+        
+        return (
+          <div 
+            key={phase.phase} 
+            className={`phase-group ${isComplete ? 'complete' : 'in-progress'}`}
+          >
+            {/* Phase header */}
+            <div className="phase-header">
+              <span className={`phase-icon ${isComplete ? 'complete' : ''}`}>
+                {isComplete ? '✓' : '○'}
+              </span>
+              <span className="phase-name">
+                {phase.displayName}
+              </span>
+            </div>
+            
+            {/* Phase message - always show full message */}
+            <div className={`phase-message ${isCurrentPhase ? 'current' : 'completed'}`}>
+              {displayMessage}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+```
+
+### Step 3: Update CSS for simplified display
+
+Replace the previous progress CSS with:
+
+```css
+.progress-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.phase-group {
+  border-left: 3px solid #e0e0e0;
+  padding-left: 16px;
+}
+
+.phase-group.complete {
+  border-left-color: #10b981;
+}
+
+.phase-group.in-progress {
+  border-left-color: #3b82f6;
+}
+
+.phase-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.phase-icon {
+  font-size: 16px;
+  color: #9ca3af;
+}
+
+.phase-icon.complete {
+  color: #10b981;
+}
+
+.phase-name {
+  font-weight: 600;
+}
+
+.phase-group.complete .phase-name {
+  font-size: 14px;
+  color: #6b7280;
+}
+
+.phase-group.in-progress .phase-name {
+  font-size: 16px;
+  color: #111827;
+}
+
+/* Message styling */
+.phase-message {
+  line-height: 1.5;
+}
+
+.phase-message.completed {
+  font-size: 14px;
+  color: #6b7280;
+}
+
+.phase-message.current {
+  font-size: 16px;
+  color: #374151;
+  animation: fadeIn 0.3s ease-in;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0.5; }
+  to { opacity: 1; }
+}
+```
+
+### Step 4: Move spinner to header
+
+Find the header component (the blue bar with "Level Up Matcher") and add a spinner to the top right when searching:
+
+```tsx
+// In the header component, add spinner when isSearching is true
+<header className="app-header">
+  <div className="header-content">
+    <div className="header-left">
+      {/* Existing logo and title */}
+      <span className="app-icon">✦</span>
+      <h1>Level Up Matcher</h1>
+    </div>
+    
+    {/* Spinner on the right when searching */}
+    {isSearching && (
+      <div className="header-spinner">
+        <svg className="spinner" viewBox="0 0 24 24">
+          <circle 
+            className="spinner-circle"
+            cx="12" 
+            cy="12" 
+            r="10" 
+            fill="none" 
+            stroke="currentColor" 
+            strokeWidth="2"
+          />
+        </svg>
+      </div>
+    )}
+  </div>
+  <p className="header-subtitle">Find vetted, free, non-profit programs for youth in foster care.</p>
+</header>
+```
+
+### Step 5: Add header spinner CSS
+
+```css
+.header-content {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.header-spinner {
+  width: 24px;
+  height: 24px;
+}
+
+.spinner {
+  width: 100%;
+  height: 100%;
+  animation: rotate 1s linear infinite;
+}
+
+.spinner-circle {
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-linecap: round;
+  stroke-dasharray: 60 200;
+  stroke-dashoffset: 0;
+  animation: dash 1.5s ease-in-out infinite;
+}
+
+@keyframes rotate {
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes dash {
+  0% {
+    stroke-dasharray: 1 200;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 45 200;
+    stroke-dashoffset: -20;
+  }
+  100% {
+    stroke-dasharray: 45 200;
+    stroke-dashoffset: -125;
+  }
+}
+```
+
+### Step 6: Remove the center spinner/icon
+
+Find and remove the existing center spinner element that shows during search (the one with the brain/matching icon in a circle). The progress phases list should be the main content, with no spinner in the middle.
+
+## Testing
+
+1. Run a test search:
+   - Age: 11
+   - ZIP: 90003
+   - Bio: "Youth is interested in gymnastics. Also interested in sports, life skills, art/music, and academic programs."
+
+2. Watch for:
+   - NO center spinner/icon
+   - Small spinner appears in top right of blue header
+   - Completed phases: smaller gray text, full message visible
+   - Current phase: larger dark text, full message visible
+   - Deep inspection: message updates in place (not adding new lines)
+   - All messages shown in full (no truncation, no "...")
+   - No expand/collapse arrows or functionality
+
+3. Verify visual hierarchy:
+   - Clear distinction between completed and current phases
+   - Easy to scan what's happened and what's happening now
+   - Clean, uncluttered layout
