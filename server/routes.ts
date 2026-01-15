@@ -1067,6 +1067,81 @@ export async function registerRoutes(
     }
   });
 
+  // Dev endpoint to get phase progress for debugging the progress UI
+  // Protected by DEV_API_KEY since it exposes session data
+  app.get("/api/search-sessions/:id/progress", async (req, res) => {
+    if (!checkDevApiKey(req, res)) return;
+
+    const { getSearchSessionExport } = await import("./searchStorage");
+    const { id } = req.params;
+
+    if (!id) {
+      return res.status(400).json({ error: "Session ID is required" });
+    }
+
+    try {
+      const exportData = await getSearchSessionExport(id);
+
+      if (!exportData) {
+        return res.status(404).json({ error: "Search session not found" });
+      }
+
+      // Map phase names from database (snake_case) to frontend (kebab-case)
+      const phaseNameMap: Record<string, string> = {
+        'profile_analysis': 'profile-analysis',
+        'query_generation': 'query-generation',
+        'search_execution': 'google-search',
+        'google_search': 'google-search',
+        'coarse_filter': 'coarse-filter',
+        'firecrawl': 'firecrawl',
+        'deep_inspection': 'deep-inspection',
+        'quality_gate': 'quality-gate',
+        'final_ranking': 'final-ranking'
+      };
+
+      const phaseDisplayNames: Record<string, string> = {
+        'profile-analysis': 'Profile Analysis',
+        'query-generation': 'Building Search Strategy',
+        'google-search': 'Searching the Web',
+        'coarse-filter': 'Filtering Results',
+        'firecrawl': 'Reading Websites',
+        'deep-inspection': 'Evaluating Programs',
+        'quality-gate': 'Quality Check',
+        'final-ranking': 'Organizing Results'
+      };
+
+      // Transform phase timings into the frontend PhaseProgress format
+      const phases = (exportData.phaseTimings || []).map((timing) => {
+        const normalizedPhase = phaseNameMap[timing.phaseName] || timing.phaseName;
+        return {
+          phase: normalizedPhase,
+          displayName: phaseDisplayNames[normalizedPhase] || normalizedPhase,
+          status: 'complete' as const,
+          messages: [
+            `Completed in ${timing.durationMs ? Math.round(timing.durationMs / 1000) + 's' : 'N/A'}`
+          ],
+          summary: `Completed in ${timing.durationMs ? Math.round(timing.durationMs / 1000) + 's' : 'N/A'}`
+        };
+      });
+
+      // Only return non-sensitive session metadata
+      return res.json({
+        sessionId: id,
+        phases,
+        session: {
+          status: exportData.session.status,
+          totalDurationMs: exportData.session.totalDurationMs
+        }
+      });
+    } catch (error) {
+      console.error("Error fetching phase progress:", error);
+      return res.status(500).json({
+        error: "Failed to fetch phase progress",
+        message: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  });
+
   // Public endpoint to load past search results for display in the UI
   app.get("/api/search-sessions/:id/results", async (req, res) => {
     const { getSearchSessionExport } = await import("./searchStorage");

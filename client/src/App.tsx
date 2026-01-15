@@ -11,6 +11,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Button } from "@/components/ui/button";
 
 // --- PHASE PROGRESS TYPES AND MAPPING ---
 
@@ -446,15 +447,52 @@ function LevelUpMatcher() {
   const [fallbackResources, setFallbackResources] = useState([]);
   const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
 
-  // Check for ?session=ID in URL and load past search results
+  // Check for ?session=ID or ?debug-progress=ID in URL
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const sessionId = urlParams.get('session');
+    const debugProgressId = urlParams.get('debug-progress');
     
-    if (sessionId) {
+    if (debugProgressId) {
+      loadDebugProgress(debugProgressId);
+    } else if (sessionId) {
       loadPastSession(sessionId);
     }
   }, []);
+
+  // Load phase progress for debugging the progress UI
+  const loadDebugProgress = async (sessionId: string) => {
+    setStep('searching');
+    setIsLoading(false); // Not loading, just displaying
+    setLoadedSessionId(sessionId);
+    setPhaseProgress([]);
+    setExpandedPhases(new Set());
+
+    try {
+      const response = await fetch(`/api/search-sessions/${sessionId}/progress`);
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `Failed to load session: ${response.status}`);
+      }
+
+      const data = await response.json();
+      
+      // Set the phases from the database
+      setPhaseProgress(data.phases || []);
+      setSearchLogs([`Loaded progress for session ${sessionId}`]);
+    } catch (error) {
+      console.error("Error loading debug progress:", error);
+      setSearchLogs([`Error: ${error.message}`]);
+      setPhaseProgress([{
+        phase: 'error',
+        displayName: 'Error Loading Session',
+        status: 'complete' as const,
+        messages: [error.message || 'Failed to load session progress'],
+        summary: error.message || 'Failed to load session progress'
+      }]);
+    }
+  };
 
   const loadPastSession = async (sessionId: string) => {
     setStep('searching');
@@ -883,12 +921,44 @@ function LevelUpMatcher() {
         {/* STEP 2: SEARCH SIMULATION */}
         {step === 'searching' && (
           <div className="p-8 flex flex-col items-center min-h-[400px]">
-            <div className="relative mb-8">
-              <div className="w-16 h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
-              <div className="absolute inset-0 flex items-center justify-center">
-                <BrainCircuit className="text-primary animate-pulse" size={24} />
+            {/* Show spinner only when actively loading, not in debug mode */}
+            {isLoading && (
+              <div className="relative mb-8">
+                <div className="w-16 h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <BrainCircuit className="text-primary animate-pulse" size={24} />
+                </div>
               </div>
-            </div>
+            )}
+            
+            {/* Debug mode header */}
+            {!isLoading && loadedSessionId && (
+              <div className="mb-6 text-center">
+                <div className="text-xs text-slate-400 uppercase tracking-wider mb-1">Debug Progress View</div>
+                <div className="text-sm text-slate-600 font-mono" data-testid="text-session-id">{loadedSessionId}</div>
+                <div className="mt-3 flex gap-2 justify-center">
+                  <Button 
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      window.location.href = window.location.pathname;
+                    }}
+                    data-testid="button-new-search"
+                  >
+                    New Search
+                  </Button>
+                  <Button 
+                    size="sm"
+                    onClick={() => {
+                      window.location.href = `?session=${loadedSessionId}`;
+                    }}
+                    data-testid="button-view-results"
+                  >
+                    View Results
+                  </Button>
+                </div>
+              </div>
+            )}
             
             {phaseProgress.length > 0 ? (
               <ProgressDisplay 
@@ -896,9 +966,13 @@ function LevelUpMatcher() {
                 expandedPhases={expandedPhases}
                 setExpandedPhases={setExpandedPhases}
               />
-            ) : (
+            ) : isLoading ? (
               <div className="text-sm text-slate-500 animate-pulse">
                 Initializing search...
+              </div>
+            ) : (
+              <div className="text-sm text-slate-500">
+                No phases found for this session.
               </div>
             )}
           </div>
