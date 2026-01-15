@@ -1,0 +1,312 @@
+## Task: Implement collapsible phase-based progress UI
+
+## Context
+The current progress screen shows every message as a flat list, which gets overwhelming (15+ lines during deep inspection). We want to group messages by phase and collapse completed phases, similar to Claude's "Hide steps" pattern. Also removing the hardcoded "Connecting to multi-phase matching engine..." opener.
+
+## Plan
+1. Remove the hardcoded "Connecting..." message
+2. Restructure progress state to group by phase
+3. Display collapsed view for completed phases
+4. Show detailed/animated message only for current phase
+5. Allow expanding completed phases to see details
+
+## Instructions
+
+### Step 1: Remove hardcoded opener message
+
+Find where "Connecting to multi-phase matching engine..." is added to searchLogs (likely in App.tsx when search starts) and remove it. The first message should come from the actual SSE stream.
+
+### Step 2: Restructure progress state
+
+Instead of a flat array of strings, track progress by phase:
+
+```typescript
+interface PhaseProgress {
+  phase: string;
+  displayName: string;
+  status: 'in-progress' | 'complete';
+  messages: string[];  // All messages for this phase
+  summary?: string;    // Short summary shown when collapsed
+}
+
+const [phaseProgress, setPhaseProgress] = useState<PhaseProgress[]>([]);
+const [expandedPhases, setExpandedPhases] = useState<Set<string>>(new Set());
+```
+
+### Step 3: Map SSE phases to display names and summaries
+
+Create a mapping for user-friendly phase names:
+
+```typescript
+const phaseDisplayNames: Record<string, string> = {
+  'profile-analysis': 'Profile Analysis',
+  'query-generation': 'Building Search Strategy',
+  'google-search': 'Searching the Web',
+  'coarse-filter': 'Filtering Results',
+  'firecrawl': 'Reading Websites',
+  'deep-inspection': 'Evaluating Programs',
+  'deep-inspection-item': 'Evaluating Programs',  // Groups with parent
+  'quality-gate': 'Quality Check',
+  'final-ranking': 'Organizing Results'
+};
+```
+
+### Step 4: Update SSE event handling
+
+When an SSE event arrives, update the phase-based structure:
+
+```typescript
+// Inside the SSE event parsing logic:
+if (event.phase === 'complete') {
+  // Handle completion as before
+  setSearchResults(event.results);
+  setIsSearching(false);
+} else if (event.phase === 'error') {
+  // Handle error
+} else {
+  const phaseName = event.phase;
+  const message = event.message || event.data?.message;
+  
+  // Determine the parent phase (deep-inspection-item groups under deep-inspection)
+  const parentPhase = phaseName === 'deep-inspection-item' ? 'deep-inspection' : phaseName;
+  
+  setPhaseProgress(prev => {
+    const existing = prev.find(p => p.phase === parentPhase);
+    
+    if (existing) {
+      // Update existing phase
+      return prev.map(p => {
+        if (p.phase === parentPhase) {
+          return {
+            ...p,
+            messages: [...p.messages, message],
+            status: 'in-progress' as const
+          };
+        }
+        // Mark previous phases as complete
+        const currentIndex = prev.findIndex(pp => pp.phase === parentPhase);
+        const thisIndex = prev.indexOf(p);
+        if (thisIndex < currentIndex && p.status === 'in-progress') {
+          return {
+            ...p,
+            status: 'complete' as const,
+            summary: generatePhaseSummary(p)
+          };
+        }
+        return p;
+      });
+    } else {
+      // Mark all previous phases as complete
+      const updatedPrev = prev.map(p => ({
+        ...p,
+        status: 'complete' as const,
+        summary: p.summary || generatePhaseSummary(p)
+      }));
+      
+      // Add new phase
+      return [...updatedPrev, {
+        phase: parentPhase,
+        displayName: phaseDisplayNames[parentPhase] || parentPhase,
+        status: 'in-progress' as const,
+        messages: [message]
+      }];
+    }
+  });
+}
+```
+
+### Step 5: Generate phase summaries
+
+Create a function to generate short summaries for collapsed phases:
+
+```typescript
+function generatePhaseSummary(phase: PhaseProgress): string {
+  // Use the last message or extract key info
+  const lastMessage = phase.messages[phase.messages.length - 1];
+  
+  // Keep it short - could also extract numbers from messages
+  if (lastMessage && lastMessage.length > 60) {
+    return lastMessage.substring(0, 57) + '...';
+  }
+  return lastMessage || 'Complete';
+}
+```
+
+### Step 6: Create the collapsible progress component
+
+Replace the current flat message list with a collapsible structure:
+
+```tsx
+function ProgressDisplay({ phaseProgress, expandedPhases, setExpandedPhases }) {
+  const togglePhase = (phase: string) => {
+    setExpandedPhases(prev => {
+      const next = new Set(prev);
+      if (next.has(phase)) {
+        next.delete(phase);
+      } else {
+        next.add(phase);
+      }
+      return next;
+    });
+  };
+  
+  return (
+    <div className="progress-container">
+      {phaseProgress.map((phase, index) => {
+        const isExpanded = expandedPhases.has(phase.phase);
+        const isCurrentPhase = phase.status === 'in-progress';
+        const isComplete = phase.status === 'complete';
+        
+        return (
+          <div key={phase.phase} className="phase-group">
+            {/* Phase header - clickable to expand/collapse */}
+            <div 
+              className={`phase-header ${isComplete ? 'clickable' : ''}`}
+              onClick={() => isComplete && togglePhase(phase.phase)}
+            >
+              {/* Status icon */}
+              <span className="phase-icon">
+                {isComplete ? '✓' : '○'}
+              </span>
+              
+              {/* Phase name */}
+              <span className="phase-name">
+                {phase.displayName}
+              </span>
+              
+              {/* Expand/collapse indicator for completed phases */}
+              {isComplete && (
+                <span className="expand-icon">
+                  {isExpanded ? '▼' : '▶'}
+                </span>
+              )}
+            </div>
+            
+            {/* Phase content */}
+            <div className="phase-content">
+              {isCurrentPhase ? (
+                // Current phase: show latest message prominently
+                <div className="current-message">
+                  {phase.messages[phase.messages.length - 1]}
+                </div>
+              ) : isComplete && !isExpanded ? (
+                // Collapsed complete phase: show summary
+                <div className="phase-summary">
+                  {phase.summary}
+                </div>
+              ) : isComplete && isExpanded ? (
+                // Expanded complete phase: show all messages
+                <div className="phase-messages">
+                  {phase.messages.map((msg, i) => (
+                    <div key={i} className="phase-message">{msg}</div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+```
+
+### Step 7: Add basic styling
+
+Add CSS for the collapsible progress display:
+
+```css
+.progress-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.phase-group {
+  border-left: 2px solid #e0e0e0;
+  padding-left: 16px;
+}
+
+.phase-group:has(.phase-header .phase-icon:first-child:contains('✓')) {
+  border-left-color: #10b981;
+}
+
+.phase-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.phase-header.clickable {
+  cursor: pointer;
+}
+
+.phase-header.clickable:hover {
+  opacity: 0.8;
+}
+
+.phase-icon {
+  color: #10b981;
+  font-size: 14px;
+}
+
+.expand-icon {
+  font-size: 10px;
+  color: #666;
+  margin-left: auto;
+}
+
+.phase-content {
+  margin-top: 4px;
+  padding-left: 22px;
+}
+
+.current-message {
+  color: #374151;
+  animation: fadeIn 0.3s ease-in;
+}
+
+.phase-summary {
+  color: #6b7280;
+  font-size: 14px;
+}
+
+.phase-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: #6b7280;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+```
+
+## Testing
+
+1. Run a test search:
+   - Age: 14
+   - ZIP: 93534
+   - Bio: "Youth loves watching movies. Youth wants to play football. Youth is sociable. Youth likes playing video games."
+
+2. Watch for:
+   - NO "Connecting to multi-phase matching engine..." at start
+   - First message should be from Profile Analysis
+   - Completed phases collapse to show summary + expand icon
+   - Current phase shows the latest message prominently
+   - Deep inspection sub-progress updates in place (not creating new lines)
+   - Clicking a completed phase expands to show all its messages
+
+3. Verify the visual hierarchy:
+   - Clear distinction between completed (✓) and in-progress (○) phases
+   - Current phase message stands out
+   - Collapsed summaries are readable but subtle
+
+4. Test expand/collapse:
+   - Click a completed phase header
+   - Should expand to show all messages from that phase
+   - Click again to collapse
