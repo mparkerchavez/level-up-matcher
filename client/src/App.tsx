@@ -461,8 +461,6 @@ function LevelUpMatcher() {
                 // Backend sends: { phase: "complete", results: { profileAnalysis, results: { bestBets, ... }, ... } }
                 const data = event.results || {};
                 const profileAnalysis = data.profileAnalysis || {};
-                console.log('SSE complete event received:', event);
-                console.log('Profile analysis:', profileAnalysis);
                 
                 setAiAnalysis({
                   interests: profileAnalysis.interests || [],
@@ -475,14 +473,12 @@ function LevelUpMatcher() {
                 // Flatten tiered results into matches array for display
                 // data.results contains { bestBets, goodOptions, worthExploring, counts }
                 const results = data.results || {};
-                console.log('Results:', results);
                 
                 const allMatches = [
                   ...(results.bestBets || []).map(p => ({ ...p, tier: 'best-bet' })),
                   ...(results.goodOptions || []).map(p => ({ ...p, tier: 'good-option' })),
                   ...(results.worthExploring || []).map(p => ({ ...p, tier: 'worth-exploring' }))
                 ];
-                console.log('All matches:', allMatches.length);
                 setMatches(allMatches);
 
                 // Store fallback resources
@@ -506,7 +502,6 @@ function LevelUpMatcher() {
                 throw new Error(event.message || 'Search failed');
               } else {
                 // Progress update - add the playful message to logs
-                console.log('SSE progress event:', event.phase, event.message);
                 if (event.message) {
                   setSearchLogs(prev => [...prev, event.message]);
                 }
