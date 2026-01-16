@@ -861,7 +861,7 @@ function calculateScore(
   const combined = `${title} ${snippet}`;
 
   let score = 60; // Base score
-  let category = "interest-match";
+  let category = "general"; // Start with general, will be set based on actual matches
 
   // Domain signals
   if (url.includes(".org")) {
@@ -874,16 +874,55 @@ function calculateScore(
     score -= 5;
   }
 
-  // Known good organizations
+  // ===== INTEREST MATCHING (check first, track strength) =====
+  let interestMatchStrength = 0;
+  const matchedInterests: string[] = [];
+  
+  for (const interest of analysis.combined.searchInterests) {
+    const interestLower = interest.toLowerCase();
+    
+    // Title match is strongest signal
+    if (title.includes(interestLower)) {
+      interestMatchStrength += 20;
+      matchedInterests.push(interest);
+    }
+    // URL match is also strong
+    else if (url.includes(interestLower)) {
+      interestMatchStrength += 15;
+      matchedInterests.push(interest);
+    }
+    // Snippet match is weaker
+    else if (snippet.includes(interestLower)) {
+      interestMatchStrength += 10;
+      matchedInterests.push(interest);
+    }
+  }
+  
+  // Cap interest bonus at 45 and add to score
+  interestMatchStrength = Math.min(45, interestMatchStrength);
+  score += interestMatchStrength;
+  
+  // Set interest-match category if we found actual matches
+  const hasStrongInterestMatch = interestMatchStrength >= 20;
+  if (hasStrongInterestMatch) {
+    category = "interest-match";
+  }
+
+  // ===== KNOWN GOOD ORGANIZATIONS =====
+  let isKnownOrg = false;
   for (const org of KNOWN_GOOD_ORGS) {
     if (combined.includes(org)) {
       score += 15;
-      category = "known-org";
+      isKnownOrg = true;
+      // Only set known-org category if NOT already interest-match
+      if (!hasStrongInterestMatch) {
+        category = "known-org";
+      }
       break;
     }
   }
 
-  // Foster-specific (but ACTUAL programs, not admin)
+  // ===== FOSTER-SPECIFIC PROGRAMS =====
   if (
     (combined.includes("foster youth") || combined.includes("foster care")) &&
     (combined.includes("program") ||
@@ -891,44 +930,13 @@ function calculateScore(
       combined.includes("support"))
   ) {
     score += 15;
-    category = "foster-specific";
+    // Only set foster-specific if NOT already interest-match
+    if (!hasStrongInterestMatch) {
+      category = "foster-specific";
+    }
   }
 
-  // Interest match - ENHANCED SCORING
-  // Specialized programs matching youth interests should score competitively with known orgs
-  let interestBonus = 0;
-  const matchedInterests: string[] = [];
-  
-  for (const interest of analysis.combined.searchInterests) {
-    const interestLower = interest.toLowerCase();
-    
-    // Title match is strongest signal - program is specifically about this interest
-    if (title.includes(interestLower)) {
-      interestBonus += 20;
-      matchedInterests.push(`${interest}(title)`);
-    }
-    // URL path match is also strong - indicates dedicated program page
-    else if (url.includes(interestLower)) {
-      interestBonus += 15;
-      matchedInterests.push(`${interest}(url)`);
-    }
-    // Snippet match is weaker but still relevant
-    else if (snippet.includes(interestLower)) {
-      interestBonus += 10;
-      matchedInterests.push(`${interest}(snippet)`);
-    }
-  }
-  
-  // Cap interest bonus to prevent runaway scores, but allow meaningful stacking
-  const cappedInterestBonus = Math.min(interestBonus, 45);
-  score += cappedInterestBonus;
-  
-  // Update category if strong interest match
-  if (cappedInterestBonus >= 20) {
-    category = "interest-match";
-  }
-
-  // Location match
+  // ===== LOCATION MATCH =====
   const locationTerms = [
     location.neighborhood.toLowerCase(),
     location.city.toLowerCase(),
@@ -937,14 +945,15 @@ function calculateScore(
   for (const term of locationTerms) {
     if (combined.includes(term)) {
       score += 5;
-      if (category === "interest-match") {
+      // Only set location-match if still "general" (lowest priority)
+      if (category === "general") {
         category = "location-match";
       }
       break;
     }
   }
 
-  // Positive signals
+  // ===== POSITIVE SIGNALS =====
   for (const keyword of POSITIVE_KEYWORDS) {
     if (combined.includes(keyword)) {
       score += 5;
@@ -952,7 +961,7 @@ function calculateScore(
     }
   }
 
-  // Signup indicators
+  // ===== SIGNUP INDICATORS =====
   if (
     url.includes("/apply") ||
     url.includes("/register") ||
@@ -963,7 +972,7 @@ function calculateScore(
     score += 10;
   }
 
-  // Category mismatch penalty
+  // ===== CATEGORY MISMATCH PENALTY =====
   // If youth wants activities but this is a legal/housing/advocacy program, deprioritize
   const isActivityProfile = isActivityFocusedProfile(analysis.combined.searchInterests);
   const nonActivityCheck = isNonActivityProgram(title, snippet, url);
