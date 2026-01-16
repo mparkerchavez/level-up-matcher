@@ -1,0 +1,207 @@
+## Task: Fix Interest-Match Category Assignment
+
+## Context
+The interest-match category isn't being assigned properly. The current code:
+1. Defaults category to "interest-match" (line 478)
+2. Overwrites it to "known-org", "foster-specific", or "location-match" based on other signals
+3. The actual interest matching (lines 511-517) only adds +10 to score but never sets the category
+
+Result: All candidates show category "None" or other categories, even when they clearly match user interests (like "Common Threads Cooking" for a youth interested in cooking).
+
+## Plan
+1. Track interest matching with proper strength detection
+2. Set category to "interest-match" only when actual interest keywords are found
+3. Give interest-match priority over location-match when interests are found in title
+4. Ensure interest-match category persists through the scoring logic
+
+## Instructions
+
+### Step 1: Replace the calculateScore function in coarseFilter.ts (around lines 466-558)
+
+**Find and replace the entire calculateScore function with:**
+```typescript
+/**
+ * Assigns scores based on objective signals in the URL/title/snippet
+ * This replaces LLM-based scoring which was inconsistent
+ */
+function calculateScore(
+  result: SearchResult,
+  input: YouthProfileInput,
+  analysis: ProfileAnalysis,
+  location: LocationContext,
+): { score: number; category: string } {
+  const url = result.url.toLowerCase();
+  const title = result.title.toLowerCase();
+  const snippet = result.snippet.toLowerCase();
+  const combined = `${title} ${snippet}`;
+
+  let score = 60; // Base score
+  let category = "general"; // Start with general, will be set based on actual matches
+
+  // Domain signals
+  if (url.includes(".org")) {
+    score += 10;
+  }
+  if (url.includes(".edu")) {
+    score += 5;
+  }
+  if (url.includes(".com")) {
+    score -= 5;
+  }
+
+  // ===== INTEREST MATCHING (check first, track strength) =====
+  let interestMatchStrength = 0;
+  const matchedInterests: string[] = [];
+  
+  for (const interest of analysis.combined.searchInterests) {
+    const interestLower = interest.toLowerCase();
+    
+    // Title match is strongest signal
+    if (title.includes(interestLower)) {
+      interestMatchStrength += 20;
+      matchedInterests.push(interest);
+    }
+    // URL match is also strong
+    else if (url.includes(interestLower)) {
+      interestMatchStrength += 15;
+      matchedInterests.push(interest);
+    }
+    // Snippet match is weaker
+    else if (snippet.includes(interestLower)) {
+      interestMatchStrength += 10;
+      matchedInterests.push(interest);
+    }
+  }
+  
+  // Cap interest bonus at 45 and add to score
+  interestMatchStrength = Math.min(45, interestMatchStrength);
+  score += interestMatchStrength;
+  
+  // Set interest-match category if we found actual matches
+  const hasStrongInterestMatch = interestMatchStrength >= 20;
+  if (hasStrongInterestMatch) {
+    category = "interest-match";
+  }
+
+  // ===== KNOWN GOOD ORGANIZATIONS =====
+  let isKnownOrg = false;
+  for (const org of KNOWN_GOOD_ORGS) {
+    if (combined.includes(org)) {
+      score += 15;
+      isKnownOrg = true;
+      // Only set known-org category if NOT already interest-match
+      if (!hasStrongInterestMatch) {
+        category = "known-org";
+      }
+      break;
+    }
+  }
+
+  // ===== FOSTER-SPECIFIC PROGRAMS =====
+  if (
+    (combined.includes("foster youth") || combined.includes("foster care")) &&
+    (combined.includes("program") ||
+      combined.includes("service") ||
+      combined.includes("support"))
+  ) {
+    score += 15;
+    // Only set foster-specific if NOT already interest-match
+    if (!hasStrongInterestMatch) {
+      category = "foster-specific";
+    }
+  }
+
+  // ===== LOCATION MATCH =====
+  const locationTerms = [
+    location.neighborhood.toLowerCase(),
+    location.city.toLowerCase(),
+    input.zip,
+  ];
+  for (const term of locationTerms) {
+    if (combined.includes(term)) {
+      score += 5;
+      // Only set location-match if still "general" (lowest priority)
+      if (category === "general") {
+        category = "location-match";
+      }
+      break;
+    }
+  }
+
+  // ===== POSITIVE SIGNALS =====
+  for (const keyword of POSITIVE_KEYWORDS) {
+    if (combined.includes(keyword)) {
+      score += 5;
+      break;
+    }
+  }
+
+  // ===== SIGNUP INDICATORS =====
+  if (
+    url.includes("/apply") ||
+    url.includes("/register") ||
+    url.includes("/enroll") ||
+    url.includes("/signup") ||
+    url.includes("/sign-up")
+  ) {
+    score += 10;
+  }
+
+  // ===== CATEGORY MISMATCH PENALTY =====
+  // If youth wants activities but this is a legal/housing/advocacy program, deprioritize
+  const isActivityProfile = isActivityFocusedProfile(analysis.combined.searchInterests);
+  const nonActivityCheck = isNonActivityProgram(title, snippet, url);
+  
+  if (isActivityProfile && nonActivityCheck.isNonActivity) {
+    score -= 25;
+    category = "category-mismatch";
+  }
+
+  // Cap score
+  score = Math.min(100, Math.max(50, score));
+
+  return { score, category };
+}
+```
+
+### Step 2: Add logging for interest-match detection in coarseFilterResults
+
+**Find this logging section near the end of coarseFilterResults (around line 640-660) where we log category breakdown. Add interest-match specific logging.**
+
+**Find:**
+```typescript
+  // Summary logging
+  const categoryBreakdown: Record<string, number> = {};
+  const scoreRanges = { high: 0, medium: 0, low: 0 };
+```
+
+**After the existing logging loop that populates categoryBreakdown, add:**
+```typescript
+  // Log interest-match specifically since we care about it for reserved slots
+  const interestMatchCount = preFilterResult.passed.filter(
+    r => r.category === "interest-match"
+  ).length;
+  console.log(`Interest-match candidates: ${interestMatchCount}`);
+```
+
+## Testing
+
+1. Run Test Case 2 (Fashion/Cooking) again:
+   - Age: 16
+   - ZIP: 91607
+   - Ethnicity: Hispanic / Latino
+   - Gender: Male
+   - Bio: "Youth is interested in fashion, dining, and cooking..."
+
+2. Check console logs for:
+   - `Interest-match candidates: X` — should be > 0 now
+   - Cooking programs should show category "interest-match"
+
+3. Check filtered candidates in JSON:
+   - Common Threads should have `dominated: "interest-match"`
+   - Cooking Matters should have `dominated: "interest-match"`
+
+4. Expected outcome:
+   - Interest-match candidates are now properly categorized
+   - Reserved slots in getTopCandidates will activate for these programs
+   - Final results may include more cooking-specific programs
