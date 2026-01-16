@@ -31,6 +31,7 @@ const phaseDisplayNames: Record<string, string> = {
   'query-generation': 'Building Search Strategy',
   'google-search': 'Searching the Web',
   'coarse-filter': 'Filtering Results',
+  'site-search': 'Finding Program Pages',
   'firecrawl': 'Reading Websites',
   'deep-inspection': 'Evaluating Programs',
   'deep-inspection-item': 'Evaluating Programs',

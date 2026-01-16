@@ -57,6 +57,12 @@ Kept: ${data.kept || "some"} promising results
 Filtered out: ${data.discarded || "some"} that didn't fit`;
       break;
       
+    case "site-search":
+      contextSnippet = `Phase: Finding specific program pages within websites
+Youth's interests: ${interests}
+Candidates being searched: ${data.candidatesChecked || "several"}`;
+      break;
+      
     case "firecrawl":
       contextSnippet = `Phase: Reading program websites
 Youth's interests: ${interests}
@@ -149,6 +155,7 @@ function getFallbackMessage(phase: string, data: Record<string, any>): string {
     "query-generation": interests ? `Cooking up some clever ${interestText}searches...` : "Cooking up some clever searches...",
     "google-search": interests ? `Searching for ${interestText}programs... found ${data.totalResults || "lots of"} possibilities!` : `Searching far and wide... found ${data.totalResults || "lots of"} possibilities!`,
     "coarse-filter": interests ? `Sorting through these ${interestText}programs...` : "Sorting through results to find the good stuff...",
+    "site-search": interests ? `Digging deeper into these ${interestText}websites to find the right program pages...` : "Digging deeper into these websites to find the right program pages...",
     "firecrawl": interests ? `Peeking at ${interestText}program websites...` : "Peeking at program websites...",
     "deep-inspection": `Taking a closer look at ${data.programNames?.[0] || "some programs"}...`,
     "deep-inspection-item": `Checking out ${data.programName || "this program"}...`,
