@@ -17,44 +17,45 @@ export function buildTemplateQueries(
   location: LocationContext,
 ): string[] {
   const queries: string[] = [];
-  const primaryInterest = getPrimaryInterest(analysis);
-  const { neighborhood, city, county, state } = location;
+  const allInterests = analysis.combined.searchInterests;
+  const { neighborhood, city, county } = location;
+  const ageRange = getAgeRange(input.age);
 
-  // ===== CBO-TARGETED QUERIES (Nonprofits, not government) =====
+  // ===== INTEREST-BASED QUERIES (distributed evenly) =====
+  // Generate 2-3 queries per interest, using varied templates
+  
+  const interestQueryTemplates = [
+    (interest: string) => `${interest} nonprofit youth ${city}`,
+    (interest: string) => `${interest} program ${ageRange} ${city} free`,
+    (interest: string) => `free ${interest} classes youth ${neighborhood}`,
+  ];
 
-  // Interest + nonprofit + location (most effective for CBOs)
-  queries.push(`${primaryInterest} nonprofit youth ${city}`);
-  queries.push(`${primaryInterest} program teens ${neighborhood} free`);
-  queries.push(`free ${primaryInterest} classes youth ${city}`);
+  // Determine queries per interest based on total interest count
+  // Goal: ~15-20 total interest-based queries, distributed evenly
+  const queriesPerInterest = allInterests.length <= 3 ? 3 : 
+                             allInterests.length <= 5 ? 2 : 
+                             Math.max(1, Math.floor(15 / allInterests.length));
 
-  // Community organization patterns
-  queries.push(`youth ${primaryInterest} community center ${neighborhood}`);
-  queries.push(`${primaryInterest} mentorship youth ${city}`);
+  console.log(`Generating ${queriesPerInterest} queries per interest for ${allInterests.length} interests`);
+
+  for (const interest of allInterests) {
+    const templatesToUse = interestQueryTemplates.slice(0, queriesPerInterest);
+    for (const template of templatesToUse) {
+      queries.push(template(interest));
+    }
+  }
 
   // ===== KNOWN GOOD ORGANIZATIONS =====
-  // These orgs serve LA County youth - always search for them
+  // These orgs serve LA County youth - search with primary interest for relevance
+  const primaryInterest = getPrimaryInterest(analysis);
   queries.push(`YMCA ${primaryInterest} youth ${neighborhood}`);
   queries.push(`Boys Girls Club ${city} programs`);
 
   // ===== FOSTER-SPECIFIC CBOs (not government) =====
-  // Use "nonprofit" or "organization" to steer away from .gov
   queries.push(`foster youth nonprofit programs ${city}`);
   queries.push(`foster youth organization ${county} county`);
 
-  // ===== INTEREST-SPECIFIC PATTERNS =====
-  // Age-appropriate query
-  const ageRange = getAgeRange(input.age);
-  queries.push(`${primaryInterest} ${ageRange} ${city} free`);
-
-  // Secondary interests if available
-  const secondaryInterests = analysis.combined.searchInterests.slice(1, 3);
-  for (const interest of secondaryInterests) {
-    queries.push(`${interest} youth program ${city} free`);
-  }
-
   // ===== DEMOGRAPHIC-SPECIFIC (if specified) =====
-
-  // Gender-specific query
   if (input.gender && input.gender !== "Not specified") {
     const genderTerm = getGenderSearchTerm(input.gender);
     if (genderTerm) {
@@ -62,7 +63,6 @@ export function buildTemplateQueries(
     }
   }
 
-  // Ethnicity-specific queries
   if (input.ethnicity && input.ethnicity !== "Not specified") {
     const ethnicityTerm = getEthnicitySearchTerm(input.ethnicity);
     if (ethnicityTerm) {
@@ -75,6 +75,9 @@ export function buildTemplateQueries(
     queries.push(`online ${primaryInterest} program teens free`);
   }
 
+  // Log distribution for debugging
+  console.log(`Template queries generated: ${queries.length} total`);
+  
   return queries;
 }
 
@@ -157,9 +160,16 @@ VOCABULARY: Vary program-type words to surface different results:
 
 DO NOT DUPLICATE: The template queries already search for:
 - "foster youth programs [location]"
-- "free [primary interest] programs teens [location]"
+- "[interest] nonprofit youth [city]" for EACH interest
+- "[interest] program [age range] [city] free" for EACH interest
+- "free [interest] classes youth [neighborhood]" for EACH interest
 - "[ethnicity] youth programs [city]"
 - "YMCA youth programs" and "Boys and Girls Club"
+
+YOUR QUERIES SHOULD FOCUS ON:
+- Adjacent interests not explicitly stated (if youth likes "track," also search "cross country," "running club")
+- Specific program types from the bio (if they mention "team" or "lessons" or "mentorship")
+- Goal-oriented searches (if they mention career, college, confidence, etc.)
 
 YOUR QUERIES SHOULD ADD:
 1. PROGRAM TYPE SPECIFICITY — Use specific program words from the bio
@@ -444,6 +454,17 @@ export async function generateAllQueries(
     sessionId,
   );
   console.log(`Generated ${aiQueries.length} AI queries`);
+
+  // Log interest distribution for debugging
+  const interestCoverage: Record<string, number> = {};
+  const allQueries = [...templateQueries, ...aiQueries];
+  for (const interest of analysis.combined.searchInterests) {
+    const interestLower = interest.toLowerCase();
+    interestCoverage[interest] = allQueries.filter(q => 
+      q.toLowerCase().includes(interestLower)
+    ).length;
+  }
+  console.log(`Interest coverage: ${JSON.stringify(interestCoverage)}`);
 
   if (sessionId) {
     const queriesToSave = [
