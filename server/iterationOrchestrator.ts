@@ -31,6 +31,7 @@ import {
   PhaseTimer,
 } from "./searchStorage";
 import { ProgressEmitter, createNoOpEmitter } from "./progressEmitter";
+import { improveGenericUrls } from "./siteSearch";
 
 export interface OrchestrationResult {
   results: ResultsTiered;
@@ -221,14 +222,27 @@ export async function orchestrateSearch(
     if (topCandidates.length === 0) {
       console.log("No new candidates, checking if we should retry");
     } else {
+      // Improve generic URLs before sending to Firecrawl
+      await progressEmitter.emit("site-search", {
+        candidatesChecked: topCandidates.length,
+        iteration: iterationCount,
+      });
+      
+      const improvedCandidates = await improveGenericUrls(
+        topCandidates,
+        analysis,
+        input.age,
+        sessionId
+      );
+
       await progressEmitter.emit("firecrawl", {
-        pagesScraped: topCandidates.length,
+        pagesScraped: improvedCandidates.length,
         iteration: iterationCount,
       });
 
       const inspectTimer = sessionId ? new PhaseTimer(sessionId, "deep_inspection", iterationCount) : null;
       const newPrograms = await deepInspectCandidates(
-        topCandidates,
+        improvedCandidates,
         input,
         analysis,
         location,
@@ -238,12 +252,12 @@ export async function orchestrateSearch(
       );
       if (inspectTimer) {
         await inspectTimer.complete({
-          candidatesInspected: topCandidates.length,
+          candidatesInspected: improvedCandidates.length,
           programsExtracted: newPrograms.length,
         });
       }
 
-      totalPagesInspected += topCandidates.length;
+      totalPagesInspected += improvedCandidates.length;
       allPrograms.push(...newPrograms);
       console.log(`Programs extracted this iteration: ${newPrograms.length}`);
 

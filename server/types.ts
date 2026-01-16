@@ -74,6 +74,7 @@ export interface CoarseFilteredCandidate {
   snippet: string;
   coarseScore: number;
   dominated: string;  // Why it passed: "foster-specific", "interest-match", etc.
+  originalUrl?: string; // Added for site-search URL replacement tracking
 }
 
 export interface CoarseFilterResult {
