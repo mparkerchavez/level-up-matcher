@@ -1,0 +1,143 @@
+## Task: Increase Inspection Cap and Reserve Slots for Interest-Match Programs
+
+## Context
+We're finding interest-specific programs (like "Common Threads Cooking" and "Cooking Matters") but they're ranked #7-8 while we only inspect the top 10 by score. General "known org" programs score 100 and fill the top slots, so niche interest programs never get inspected.
+
+We need two changes:
+1. Increase inspection cap from 10 to 15
+2. Reserve slots specifically for interest-match category programs to guarantee they get inspected
+
+## Plan
+1. Update DEFAULT_OPTIONS in matchService.ts to increase maxCandidatesPerIteration from 10 to 15
+2. Update getTopCandidates in coarseFilter.ts to use a hybrid selection: top N by score + reserved slots for interest-match programs
+3. Add logging to show selection breakdown
+
+## Instructions
+
+### Step 1: Update matchService.ts - Increase the default cap
+
+**Find this section (around line 23-26):**
+```typescript
+const DEFAULT_OPTIONS: MatchOptions = {
+  maxCandidatesPerIteration: 10,
+  maxIterations: 3,
+};
+```
+
+**Replace with:**
+```typescript
+const DEFAULT_OPTIONS: MatchOptions = {
+  maxCandidatesPerIteration: 15,
+  maxIterations: 3,
+};
+```
+
+### Step 2: Update coarseFilter.ts - Hybrid selection with reserved interest-match slots
+
+**Find the getTopCandidates function (should be near the end of the file, around line 680-720). Replace the entire function with:**
+```typescript
+/**
+ * Select top candidates for deep inspection using hybrid approach:
+ * - Primary slots: Top candidates by score
+ * - Reserved slots: Interest-match candidates that didn't make the top
+ * 
+ * This ensures interest-specific programs get inspected even if general
+ * orgs score higher.
+ */
+export function getTopCandidates(
+  candidates: CoarseFilteredCandidate[],
+  profileInterests: string[],
+  maxCandidates: number = 15
+): CoarseFilteredCandidate[] {
+  if (candidates.length === 0) return [];
+  
+  // Apply domain deduplication first
+  const deduplicated = deduplicateByDomain(candidates, profileInterests);
+  
+  // Calculate slot allocation
+  // Reserve ~30% of slots for interest-match programs (minimum 3, maximum 5)
+  const reservedSlots = Math.min(5, Math.max(3, Math.floor(maxCandidates * 0.3)));
+  const primarySlots = maxCandidates - reservedSlots;
+  
+  // Sort all candidates by score
+  const sortedByScore = [...deduplicated].sort(
+    (a, b) => (b.coarseScore || 0) - (a.coarseScore || 0)
+  );
+  
+  // Identify interest-match candidates
+  const interestMatchCandidates = deduplicated.filter(
+    c => c.dominated === "interest-match"
+  );
+  
+  // Select primary candidates (top N by score)
+  const primaryCandidates = sortedByScore.slice(0, primarySlots);
+  const primaryUrls = new Set(primaryCandidates.map(c => c.url));
+  
+  // Select reserved candidates (interest-match that didn't make primary)
+  const reservedCandidates = interestMatchCandidates
+    .filter(c => !primaryUrls.has(c.url))
+    .sort((a, b) => (b.coarseScore || 0) - (a.coarseScore || 0))
+    .slice(0, reservedSlots);
+  
+  // Combine and deduplicate (in case of overlap)
+  const combined = [...primaryCandidates, ...reservedCandidates];
+  const seen = new Set<string>();
+  const final = combined.filter(c => {
+    if (seen.has(c.url)) return false;
+    seen.add(c.url);
+    return true;
+  });
+  
+  // If we still have room and more candidates, fill remaining slots
+  const finalUrls = new Set(final.map(c => c.url));
+  const remaining = sortedByScore
+    .filter(c => !finalUrls.has(c.url))
+    .slice(0, maxCandidates - final.length);
+  
+  const result = [...final, ...remaining].slice(0, maxCandidates);
+  
+  // Logging
+  const interestMatchInFinal = result.filter(c => c.dominated === "interest-match").length;
+  const primaryInFinal = result.filter(c => primaryUrls.has(c.url)).length;
+  const reservedInFinal = result.filter(c => 
+    reservedCandidates.some(rc => rc.url === c.url)
+  ).length;
+  
+  console.log(`Candidate selection: ${result.length} total (${primaryInFinal} by score, ${reservedInFinal} reserved interest-match)`);
+  console.log(`Interest-match programs in final selection: ${interestMatchInFinal}`);
+  
+  return result;
+}
+```
+
+### Step 3: Add explanation comment at top of getTopCandidates for future reference
+
+The function already has a doc comment, but let's make the slot allocation clearer. This is included in the replacement above.
+
+## Testing
+
+1. Run Test Case 2 (Fashion/Cooking) again:
+   - Age: 16
+   - ZIP: 91607
+   - Ethnicity: Hispanic / Latino
+   - Gender: Male
+   - Bio: "Youth is interested in fashion, dining, and cooking. Looking for connection, life skills, academic support, career exploration, art/music, and sports. Prefers hybrid format (in-person and virtual)."
+
+2. Check console logs for:
+   - `Candidate selection: 15 total (10 by score, X reserved interest-match)`
+   - `Interest-match programs in final selection: X`
+
+3. Verify in results:
+   - "Common Threads" cooking program should now be inspected
+   - "Cooking Matters" should now be inspected
+   - Final results should include cooking/culinary programs
+
+4. Expected behavior:
+   - 15 URLs inspected instead of 10
+   - At least 3-5 of those should be interest-match category
+   - Cooking/fashion programs should appear in final results
+   - Status should improve from "limited-results" to "success"
+
+5. Also re-run Test Case 6 (Gymnastics) to make sure we didn't break anything:
+   - Should still get 5+ programs
+   - Should still include diverse categories
