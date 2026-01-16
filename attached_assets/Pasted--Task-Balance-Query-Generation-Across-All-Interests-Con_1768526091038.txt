@@ -1,0 +1,166 @@
+## Task: Balance Query Generation Across All Interests
+
+## Context
+Currently, template queries are heavily skewed toward the first interest:
+- Primary interest (1st): 7+ queries
+- Secondary interests (2nd-3rd): 1 query each
+- Remaining interests (4th+): 0 queries
+
+For a youth interested in "gymnastics, sports, art, music, academics, life skills," we generate 9 gymnastics queries but only 1 art query and 1 music query. This means Google results are dominated by gymnastics programs, even though the social worker wants options across all interests.
+
+## Plan
+1. Restructure `buildTemplateQueries` to iterate through ALL interests equally
+2. Generate 2-3 queries per interest using varied templates
+3. Keep demographic, format, and known-org queries as they are (not interest-specific)
+4. Cap total queries to prevent API quota issues
+5. Add logging to show distribution across interests
+
+## Instructions
+
+### Step 1: Replace the buildTemplateQueries function (lines 14-79 in queryGenerator.ts)
+
+```typescript
+export function buildTemplateQueries(
+  input: YouthProfileInput,
+  analysis: ProfileAnalysis,
+  location: LocationContext,
+): string[] {
+  const queries: string[] = [];
+  const allInterests = analysis.combined.searchInterests;
+  const { neighborhood, city, county } = location;
+  const ageRange = getAgeRange(input.age);
+
+  // ===== INTEREST-BASED QUERIES (distributed evenly) =====
+  // Generate 2-3 queries per interest, using varied templates
+  
+  const interestQueryTemplates = [
+    (interest: string) => `${interest} nonprofit youth ${city}`,
+    (interest: string) => `${interest} program ${ageRange} ${city} free`,
+    (interest: string) => `free ${interest} classes youth ${neighborhood}`,
+  ];
+
+  // Determine queries per interest based on total interest count
+  // Goal: ~15-20 total interest-based queries, distributed evenly
+  const queriesPerInterest = allInterests.length <= 3 ? 3 : 
+                             allInterests.length <= 5 ? 2 : 
+                             Math.max(1, Math.floor(15 / allInterests.length));
+
+  console.log(`Generating ${queriesPerInterest} queries per interest for ${allInterests.length} interests`);
+
+  for (const interest of allInterests) {
+    const templatesToUse = interestQueryTemplates.slice(0, queriesPerInterest);
+    for (const template of templatesToUse) {
+      queries.push(template(interest));
+    }
+  }
+
+  // ===== KNOWN GOOD ORGANIZATIONS =====
+  // These orgs serve LA County youth - search with primary interest for relevance
+  const primaryInterest = getPrimaryInterest(analysis);
+  queries.push(`YMCA ${primaryInterest} youth ${neighborhood}`);
+  queries.push(`Boys Girls Club ${city} programs`);
+
+  // ===== FOSTER-SPECIFIC CBOs (not government) =====
+  queries.push(`foster youth nonprofit programs ${city}`);
+  queries.push(`foster youth organization ${county} county`);
+
+  // ===== DEMOGRAPHIC-SPECIFIC (if specified) =====
+  if (input.gender && input.gender !== "Not specified") {
+    const genderTerm = getGenderSearchTerm(input.gender);
+    if (genderTerm) {
+      queries.push(`${primaryInterest} programs ${genderTerm} ${city}`);
+    }
+  }
+
+  if (input.ethnicity && input.ethnicity !== "Not specified") {
+    const ethnicityTerm = getEthnicitySearchTerm(input.ethnicity);
+    if (ethnicityTerm) {
+      queries.push(`${ethnicityTerm} youth ${primaryInterest} ${city}`);
+    }
+  }
+
+  // ===== FORMAT-SPECIFIC =====
+  if (isOnlineAcceptable(analysis)) {
+    queries.push(`online ${primaryInterest} program teens free`);
+  }
+
+  // Log distribution for debugging
+  console.log(`Template queries generated: ${queries.length} total`);
+  
+  return queries;
+}
+```
+
+### Step 2: Update the AI query prompt to be aware of balanced template coverage
+
+Find the AI_QUERY_PROMPT constant (around line 126) and update the "DO NOT DUPLICATE" section.
+
+**Find this section (around lines 158-163):**
+```typescript
+DO NOT DUPLICATE: The template queries already search for:
+- "foster youth programs [location]"
+- "free [primary interest] programs teens [location]"
+- "[ethnicity] youth programs [city]"
+- "YMCA youth programs" and "Boys and Girls Club"
+```
+
+**Replace with:**
+```typescript
+DO NOT DUPLICATE: The template queries already search for:
+- "foster youth programs [location]"
+- "[interest] nonprofit youth [city]" for EACH interest
+- "[interest] program [age range] [city] free" for EACH interest
+- "free [interest] classes youth [neighborhood]" for EACH interest
+- "[ethnicity] youth programs [city]"
+- "YMCA youth programs" and "Boys and Girls Club"
+
+YOUR QUERIES SHOULD FOCUS ON:
+- Adjacent interests not explicitly stated (if youth likes "track," also search "cross country," "running club")
+- Specific program types from the bio (if they mention "team" or "lessons" or "mentorship")
+- Goal-oriented searches (if they mention career, college, confidence, etc.)
+```
+
+### Step 3: Add interest distribution logging at the end of generateAllQueries (around line 446)
+
+**Find:**
+```typescript
+  console.log(`Generated ${aiQueries.length} AI queries`);
+```
+
+**Replace with:**
+```typescript
+  console.log(`Generated ${aiQueries.length} AI queries`);
+
+  // Log interest distribution for debugging
+  const interestCoverage: Record<string, number> = {};
+  const allQueries = [...templateQueries, ...aiQueries];
+  for (const interest of analysis.combined.searchInterests) {
+    const interestLower = interest.toLowerCase();
+    interestCoverage[interest] = allQueries.filter(q => 
+      q.toLowerCase().includes(interestLower)
+    ).length;
+  }
+  console.log(`Interest coverage: ${JSON.stringify(interestCoverage)}`);
+```
+
+## Testing
+
+1. Run Test Case 6 (Gymnastics girl) again:
+   - Age: 11
+   - ZIP: 90003
+   - Ethnicity: Black/African American
+   - Gender: Female
+   - Bio: "Youth is interested in gymnastics. Also interested in sports, life skills, art/music, and academic programs. Prefers in-person."
+
+2. Check console logs for:
+   - "Generating X queries per interest for Y interests" 
+   - "Interest coverage: {...}" showing balanced distribution
+
+3. Export the generated_queries and verify:
+   - Each interest (gymnastics, sports, life skills, art, music, academic) has roughly equal query counts
+   - No single interest dominates with 9+ queries while others have 1
+
+4. Expected distribution for 6 interests:
+   - ~2-3 queries per interest = ~12-18 interest-based queries
+   - Plus ~6 demographic/org/format queries
+   - Total: ~18-24 queries (vs. previous 18 with heavy skew)
