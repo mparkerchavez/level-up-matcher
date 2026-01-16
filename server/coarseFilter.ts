@@ -1187,19 +1187,75 @@ export function prioritizeCandidates(
   });
 }
 
+/**
+ * Select top candidates for deep inspection using hybrid approach:
+ * - Primary slots: Top candidates by score
+ * - Reserved slots: Interest-match candidates that didn't make the top
+ * 
+ * This ensures interest-specific programs get inspected even if general
+ * orgs score higher.
+ */
 export function getTopCandidates(
   candidates: CoarseFilteredCandidate[],
-  profileInterests: string[] = [],
-  maxCount: number = 15,
+  profileInterests: string[],
+  maxCandidates: number = 15
 ): CoarseFilteredCandidate[] {
-  // Step 1: Deduplicate by domain first
+  if (candidates.length === 0) return [];
+  
+  // Apply domain deduplication first
   const deduplicated = deduplicateByDomain(candidates, profileInterests);
   
-  console.log(`Deduplication: ${candidates.length} candidates → ${deduplicated.length} unique domains`);
+  // Calculate slot allocation
+  // Reserve ~30% of slots for interest-match programs (minimum 3, maximum 5)
+  const reservedSlots = Math.min(5, Math.max(3, Math.floor(maxCandidates * 0.3)));
+  const primarySlots = maxCandidates - reservedSlots;
   
-  // Step 2: Prioritize and sort
-  const prioritized = prioritizeCandidates(deduplicated);
+  // Sort all candidates by score
+  const sortedByScore = [...deduplicated].sort(
+    (a, b) => (b.coarseScore || 0) - (a.coarseScore || 0)
+  );
   
-  // Step 3: Take top N
-  return prioritized.slice(0, maxCount);
+  // Identify interest-match candidates
+  const interestMatchCandidates = deduplicated.filter(
+    c => c.dominated === "interest-match"
+  );
+  
+  // Select primary candidates (top N by score)
+  const primaryCandidates = sortedByScore.slice(0, primarySlots);
+  const primaryUrls = new Set(primaryCandidates.map(c => c.url));
+  
+  // Select reserved candidates (interest-match that didn't make primary)
+  const reservedCandidates = interestMatchCandidates
+    .filter(c => !primaryUrls.has(c.url))
+    .sort((a, b) => (b.coarseScore || 0) - (a.coarseScore || 0))
+    .slice(0, reservedSlots);
+  
+  // Combine and deduplicate (in case of overlap)
+  const combined = [...primaryCandidates, ...reservedCandidates];
+  const seen = new Set<string>();
+  const final = combined.filter(c => {
+    if (seen.has(c.url)) return false;
+    seen.add(c.url);
+    return true;
+  });
+  
+  // If we still have room and more candidates, fill remaining slots
+  const finalUrls = new Set(final.map(c => c.url));
+  const remaining = sortedByScore
+    .filter(c => !finalUrls.has(c.url))
+    .slice(0, maxCandidates - final.length);
+  
+  const result = [...final, ...remaining].slice(0, maxCandidates);
+  
+  // Logging
+  const interestMatchInFinal = result.filter(c => c.dominated === "interest-match").length;
+  const primaryInFinal = result.filter(c => primaryUrls.has(c.url)).length;
+  const reservedInFinal = result.filter(c => 
+    reservedCandidates.some(rc => rc.url === c.url)
+  ).length;
+  
+  console.log(`Candidate selection: ${result.length} total (${primaryInFinal} by score, ${reservedInFinal} reserved interest-match)`);
+  console.log(`Interest-match programs in final selection: ${interestMatchInFinal}`);
+  
+  return result;
 }

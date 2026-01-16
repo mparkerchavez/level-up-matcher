@@ -26,7 +26,7 @@ export interface MatchOptions {
 }
 
 const DEFAULT_OPTIONS: MatchOptions = {
-  maxCandidatesPerIteration: 10,
+  maxCandidatesPerIteration: 15,
   maxIterations: 3,
 };
 
